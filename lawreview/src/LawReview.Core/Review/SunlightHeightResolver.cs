@@ -20,11 +20,12 @@ public static class SunlightHeightResolver
 {
     private const string ArticleTitle = "일조";
 
-    public static SunlightStandard Resolve(LawText? ordinance)
+    /// <param name="linked">법제처 연계로 찾은 조문(건축법 시행령 제86조 → 조례 조문). 먼저 본다.</param>
+    public static SunlightStandard Resolve(LawText? ordinance, IReadOnlyList<Article>? linked = null)
     {
         if (ordinance is null) return new SunlightStandard();
 
-        foreach (var article in ordinance.FindArticlesByTitle(ArticleTitle))
+        foreach (var article in OrdinanceLocator.Candidates(ordinance, ArticleTitle, linked))
         {
             var standard = new SunlightStandard
             {

@@ -1,0 +1,108 @@
+/* 입구 화면(처음·건축주·중개사)과 판정 카드. 대부분 휴대폰으로 본다 — 좁은 화면이 기본이다. */
+:root{
+  --bg:#f4f5f7; --panel:#fff; --line:#d5d9e0; --line-soft:#e7eaef;
+  --ink:#1c1f24; --muted:#6b7280; --accent:#1c5fd6; --accent-soft:#e8f0fe;
+  --ok:#1e7d45; --ok-soft:#e6f4ec; --no:#c0392b; --no-soft:#fdecea;
+  --cond:#b36b00; --cond-soft:#fff4e0; --check:#7a4fc0; --check-soft:#f2ecfb;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",sans-serif;font-size:15px;line-height:1.55}
+a{color:var(--accent)}
+
+.entry-top{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.entry-top .brand{font-weight:700;letter-spacing:-.3px}
+.entry-top .who{font-size:13px;color:var(--muted)}
+.back{font-size:13px;text-decoration:none;color:var(--muted);border:1px solid var(--line-soft);border-radius:6px;padding:3px 8px}
+
+.wrap{max-width:760px;margin:0 auto;padding:16px}
+
+/* ── 처음 화면: 입구 고르기 ── */
+.home-hero{padding:28px 4px 8px}
+.home-hero h1{margin:0 0 6px;font-size:22px;letter-spacing:-.5px}
+.home-hero p{margin:0;color:var(--muted)}
+.doors{display:grid;grid-template-columns:1fr;gap:12px;margin:20px 0}
+@media (min-width:720px){.doors{grid-template-columns:repeat(3,1fr)}}
+.door{display:block;text-decoration:none;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 16px;transition:border-color .15s,box-shadow .15s}
+.door:hover{border-color:var(--accent);box-shadow:0 2px 10px rgba(28,95,214,.12)}
+.door h2{margin:0 0 4px;font-size:18px}
+.door .door-for{font-size:13px;color:var(--accent);font-weight:600}
+.door p{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.door[hidden]{display:none}
+
+/* ── 입력 ── */
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.panel h2{margin:0 0 12px;font-size:16px}
+.works{display:flex;gap:6px;margin-bottom:14px}
+.work{flex:1;border:1px solid var(--line);background:#fff;border-radius:8px;padding:10px 0;font:inherit;cursor:pointer;color:var(--muted)}
+.work.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:700}
+.field{display:block;margin-bottom:12px}
+.field > span{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+.field input{width:100%;font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.field input:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.field .hint{display:block;font-size:12px;color:var(--muted);margin-top:3px}
+.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.go{width:100%;font:inherit;font-weight:700;padding:12px;border:0;border-radius:10px;background:var(--accent);color:#fff;cursor:pointer}
+.go:disabled{opacity:.6;cursor:wait}
+.msg{margin:10px 0 0;font-size:13px;color:var(--no)}
+
+/* ── 결과 ── */
+.site{font-size:14px}
+.site dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}
+.site dt{color:var(--muted)}
+.site dd{margin:0}
+.guide{font-size:13px;color:var(--muted);margin:0 0 10px}
+
+/* ── 판정 카드 (cards.js) ── */
+.cards{display:grid;gap:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:10px;padding:12px 14px}
+.card-head{display:flex;align-items:center;gap:8px}
+.card-title{margin:0;font-size:15px}
+.card-badge{flex:none;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:#eef0f3;color:var(--muted)}
+.card-verdict{margin:8px 0 0;font-weight:600}
+.card-calc{margin:6px 0 0;font-size:13px;color:#374151;white-space:pre-line}
+.card-basis{margin-top:8px;font-size:13px}
+.card-basis summary{cursor:pointer;color:var(--accent)}
+.card-cite{margin:6px 0 0;white-space:pre-line}
+.card-basis blockquote{margin:6px 0 0;padding:6px 10px;background:#f7f8fa;border-left:3px solid var(--line);white-space:pre-line}
+.card-arch{margin:10px 0 0;font-size:13px;font-weight:700;color:var(--check)}
+.card-arch::before{content:"⚠ "}
+.card-ok{border-left-color:var(--ok)} .card-ok .card-badge{background:var(--ok-soft);color:var(--ok)}
+.card-no{border-left-color:var(--no)} .card-no .card-badge{background:var(--no-soft);color:var(--no)}
+.card-cond{border-left-color:var(--cond)} .card-cond .card-badge{background:var(--cond-soft);color:var(--cond)}
+
+.card-sum{border-left-color:var(--accent)} .card-sum .card-badge{background:var(--accent-soft);color:var(--accent)}
+.card-check{border-left-color:var(--check)} .card-check .card-badge{background:var(--check-soft);color:var(--check)}
+.card-soon{border-left-color:var(--line);opacity:.75}
+.empty{color:var(--muted)}
+
+/* ── 용도 고르기 (uses.js) — 건축법 시행령 별표 1 ── */
+.use-picker{margin:-6px 0 12px}
+.use-chosen{font-size:13px;margin-bottom:6px;padding:6px 10px;background:var(--accent-soft);border-radius:8px}
+.use-clear{border:0;background:none;color:var(--muted);cursor:pointer;font:inherit;padding:0 4px}
+.use-verdict{font-size:13px;margin-bottom:6px;padding:8px 10px;border-radius:8px;border:1px solid var(--line)}
+.use-verdict b{font-weight:700}
+.use-ok{background:var(--ok-soft);border-color:#b9dcc6}
+.use-warn{background:#fff4d6;border-color:#f0c35b}
+.use-warn > div:first-child{color:#8a5a00;font-weight:700}
+.use-cond{background:var(--cond-soft);border-color:#f0c98a}
+.use-check{background:var(--check-soft);border-color:#d5c4f0}
+.use-msg{margin-top:2px;color:#374151}
+.use-note{margin-top:4px;color:#6b4e00}
+.use-pick{border:1px solid var(--line);border-radius:8px;max-height:320px;overflow:auto;margin-bottom:6px;background:#fff}
+.use-group{font-size:12px;color:var(--muted);padding:6px 10px;background:#f7f8fa;border-bottom:1px solid var(--line-soft)}
+.use-item{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line-soft);background:#fff;padding:8px 10px;font:inherit;font-size:13px;cursor:pointer}
+.use-item:hover{background:var(--accent-soft)}
+.use-item b{font-weight:600}
+.use-limit{display:inline-block;margin-left:6px;font-size:11px;padding:1px 6px;border-radius:999px;background:var(--cond-soft);color:var(--cond)}
+.use-text{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.use-browse{border:0;background:none;color:var(--accent);font:inherit;font-size:13px;padding:0;cursor:pointer;text-decoration:underline}
+.use-tree{margin-top:6px;border:1px solid var(--line);border-radius:8px;max-height:420px;overflow:auto;background:#fff;font-size:13px}
+.use-tree summary{padding:6px 10px;cursor:pointer;border-bottom:1px solid var(--line-soft)}
+.use-source{font-size:12px;color:var(--muted);padding:6px 10px}
+.use-warn-banner{margin:0 0 10px;padding:10px 12px;border:1px solid #f0c35b;background:#fff4d6;border-radius:10px;font-size:14px;color:#6b4500}
+
+/* ── 자리만 둔 칸 · 연락처 ── */
+.soon-box{border:1px dashed var(--line);border-radius:10px;padding:12px 14px;color:var(--muted);font-size:13px;background:#fafbfc}
+.soon-box b{color:var(--ink)}
+.contact{margin:24px 0 8px;padding:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);text-align:center}

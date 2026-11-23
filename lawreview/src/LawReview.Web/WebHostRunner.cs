@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Reflection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Rewrite;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 
@@ -26,8 +27,12 @@ public static class WebHostRunner
     /// 배포된 exe는 내장 사본을 쓰므로 <b>화면을 고쳐도 다시 빌드하기 전에는 반영되지 않는다</b> —
     /// 개발 중에 그 함정을 피하려고 있는 통로다 (LawReview.Cli --web).
     /// </param>
+    /// <param name="publicMode">
+    /// 공개 모드 — 중개사·건축주 입구만 연다. 건축사 화면 파일과 건축사 전용 API(설정·키·저장·파일)는 아예 제공하지 않는다.
+    /// 공개 서버(7단계)에서 이 모드로 띄운다. 건축사 exe는 기본(false)으로 세 입구를 모두 연다.
+    /// </param>
     public static async Task<(WebApplication App, string Url)> StartAsync(
-        CancellationToken ct = default, int? fixedPort = null, string? wwwrootPath = null)
+        CancellationToken ct = default, int? fixedPort = null, string? wwwrootPath = null, bool publicMode = false)
     {
         var port = fixedPort ?? FindFreePort();
         var builder = WebApplication.CreateBuilder();
@@ -36,6 +41,16 @@ public static class WebHostRunner
 
         var app = builder.Build();
 
+        // 입구 주소: /(첫 화면 — 세 입구 고르기) · /owner(건축주) · /agent(중개사) · /architect(건축사).
+        // 같은 서버·같은 저장소다. QR은 입구 주소로 바로 보낸다(7단계).
+        app.UseRewriter(new RewriteOptions().AddRewrite(@"^(owner|agent|architect)/?$", "$1.html", skipRemainingRules: true));
+        if (publicMode)
+            app.Use(async (ctx, next) =>
+            {
+                if (ArchitectOnlyFiles.Contains(ctx.Request.Path.Value ?? "")) { ctx.Response.StatusCode = 404; return; }
+                await next();
+            });
+
         // wwwroot는 기본적으로 어셈블리 내장 리소스에서 제공한다(단일 exe 배포 대응).
         IFileProvider files = wwwrootPath is { Length: > 0 } dir && Directory.Exists(dir)
             ? new PhysicalFileProvider(Path.GetFullPath(dir))
@@ -43,11 +58,15 @@ public static class WebHostRunner
         app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
         app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
 
-        ApiEndpoints.Map(app);
+        ApiEndpoints.Map(app, publicMode);
 
         await app.StartAsync(ct);
         return (app, $"http://127.0.0.1:{port}");
     }
+
+    /// <summary>공개 모드에서 내주지 않는 건축사 화면 파일.</summary>
+    private static readonly HashSet<string> ArchitectOnlyFiles = new(StringComparer.OrdinalIgnoreCase)
+        { "/architect.html", "/app.js", "/app.css" };
 
     private static int FindFreePort()
     {

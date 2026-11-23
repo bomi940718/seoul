@@ -75,15 +75,18 @@ public sealed class ClaudeJudgmentProvider : IJudgmentProvider
         return null;
     }
 
+    // 2026-11-22(대원칙 2): 판정은 제시된 원문에 적힌 요건으로만 한다. 원문에 없는 기준을 만들거나 추정하지 않는다.
+    // 근거문구는 원문에서 그대로 옮기게 하고, 엔진이 실제 원문에 있는지 확인한다(없으면 판정을 버린다).
+    // 근거문구를 사유보다 앞에 두는 이유: 응답이 잘려도 근거문구는 남게 하려는 것.
     private const string SystemPrompt =
-        "당신은 건축 인허가 법규검토 전문가다. 제시된 조문 원문과 프로젝트 개요를 근거로, " +
+        "당신은 건축 인허가 법규검토서의 판정을 돕는다. 제시된 조문 원문과 프로젝트 개요만 근거로, " +
         "해당 검토 항목이 이 프로젝트에 적용되는지 판정한다. " +
-        "반드시 JSON 하나만 출력한다: {\"판정\":\"적용|해당없음|확인필요\",\"사유\":\"근거 조항을 인용한 한두 문장\"}. " +
-        "제시된 조문 밖의 내용을 근거로 삼지 않는다. 그러나 실무자처럼 해석한다: " +
-        "(1) 조문 제목이나 표현이 달라도 같은 제도를 정하면 그 조문으로 판단한다(예: 조례의 '기능 및 절차' 조문이 정한 건축위원회 심의사항 = 심의 대상). " +
-        "(2) 대상 요건(건축 주체·행위·규모·용도) 중 하나라도 프로젝트 개요로 명백히 충족되지 않으면 '해당없음'이다. " +
-        "세부 기준이 대통령령에 위임되어 조문에 없더라도, 조문 자체의 요건(예: 국가·지자체·공공기관이 건축, 신축·증축, 연면적 하한)에서 이미 벗어나면 '해당없음'이다. " +
-        "(3) '확인필요'는 요건 충족 여부를 정하는 데 필요한 프로젝트 사실이 개요에 없을 때만 쓰고, 무엇이 더 필요한지 사유에 적는다.";
+        "반드시 JSON 하나만 출력한다: {\"판정\":\"적용|해당없음|확인필요\",\"근거문구\":\"판정의 근거가 된 조문 원문 문구\",\"사유\":\"근거 조항을 인용한 한두 문장\"}. " +
+        "근거문구는 아래 조문 원문에서 한 글자도 바꾸지 말고 그대로 옮긴다(띄어쓰기 포함, 20~150자). 원문에 없는 문장을 쓰면 판정이 무효가 된다. " +
+        "규칙: (1) 제시된 조문 원문에 적힌 요건(건축 주체·행위·규모·용도·지역)으로만 판정한다. 원문에 없는 기준을 만들거나 추정하지 않는다. " +
+        "(2) 조문 제목이나 표현이 달라도 같은 제도를 정한 조문이면 그 조문 원문으로 판정한다(예: 조례의 '기능 및 절차' 조문이 정한 건축위원회 심의사항 = 심의 대상). " +
+        "(3) 원문의 요건 중 하나라도 프로젝트 개요로 명백히 충족되지 않으면 '해당없음'이고, 그 요건 문구를 근거문구로 쓴다. " +
+        "(4) '확인필요'는 원문만으로 정할 수 없거나 필요한 프로젝트 사실이 개요에 없을 때만 쓰고, 무엇이 더 필요한지 사유에 적는다.";
 
     internal static string BuildPrompt(ChecklistItem item, IReadOnlyList<CitedArticle> articles, ProjectInput p)
     {
@@ -107,8 +110,8 @@ public sealed class ClaudeJudgmentProvider : IJudgmentProvider
         else if (p.PlannedHeight is { Length: > 0 }) sb.AppendLine($"- 최고높이: {p.PlannedHeight} m");
         sb.AppendLine($"- 규모: 지상 {p.PlannedFloorsAbove}층 / 지하 {p.PlannedFloorsBelow}층, 연면적 {p.GrossFloorArea:#,##0.00} ㎡, 건축면적 {p.PlannedBuildingArea:#,##0.00} ㎡");
         sb.AppendLine();
+        // 사람이 쓴 "법적 기준 요약"은 넘기지 않는다 — 옛 기준이 섞여 판정을 흐렸다(2026-11-22 1단계).
         sb.AppendLine($"## 검토 항목: {item.Title}");
-        if (item.LegalCriterion is not null) sb.AppendLine($"법적 기준 요약: {item.LegalCriterion}");
         sb.AppendLine();
         sb.AppendLine("## 조문 원문 (법제처 현행)");
         foreach (var a in articles)
@@ -133,7 +136,8 @@ public sealed class ClaudeJudgmentProvider : IJudgmentProvider
                 using var doc = JsonDocument.Parse(text[start..(end + 1)]);
                 var verdict = doc.RootElement.TryGetProperty("판정", out var v) ? v.GetString() : null;
                 var reason = doc.RootElement.TryGetProperty("사유", out var r) ? r.GetString() : null;
-                return new Judgment(ToApplicability(verdict), reason ?? "");
+                var quote = doc.RootElement.TryGetProperty("근거문구", out var q) ? q.GetString() : null;
+                return new Judgment(ToApplicability(verdict), reason ?? "", quote);
             }
             catch (JsonException) { /* 아래 부분 파싱으로 복구 */ }
         }
@@ -176,8 +180,13 @@ public sealed class ClaudeJudgmentProvider : IJudgmentProvider
             if (!text.TrimEnd().EndsWith('}'))
                 reason += " (응답이 잘려 사유가 일부만 기록되었습니다.)";
         }
-        return new Judgment(ToApplicability(verdict.Groups[1].Value), reason);
+        // 근거문구는 끝까지 온 것만 쓴다(잘린 문구로는 원문 확인을 할 수 없다).
+        var quote = QuotePattern.Match(text) is { Success: true } qm ? Regex.Unescape(qm.Groups[1].Value) : null;
+        return new Judgment(ToApplicability(verdict.Groups[1].Value), reason, quote);
     }
+
+    private static readonly Regex QuotePattern =
+        new("\"근거문구\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOptions.Compiled);
 
     private static Applicability ToApplicability(string? verdict) => verdict switch
     {

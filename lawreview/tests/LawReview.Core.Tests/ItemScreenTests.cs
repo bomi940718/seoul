@@ -27,7 +27,7 @@ public class ItemScreenTests
     [Fact]
     public void 면적이_늘지_않는_리모델링은_신축_증축_대상_항목이_아니다()
     {
-        var r = ReviewEngine.ScreenOut(new ItemScreen { NewWorkOnly = true, MinArea = 1000 }, Remodel(331.31, 331.31));
+        var r = ReviewEngine.ScreenOut(new ItemScreen { NewWorkOnly = true }, Remodel(331.31, 331.31), new ScreenValues(MinArea: 1000));
         Assert.NotNull(r);
         Assert.Contains("면적 증가가 없어", r!.Value.Reason);
     }
@@ -35,7 +35,7 @@ public class ItemScreenTests
     [Fact]
     public void 연면적이_기준_미만이면_해당없음()
     {
-        var r = ReviewEngine.ScreenOut(new ItemScreen { NewWorkOnly = true, MinArea = 1000 }, New(331.31));
+        var r = ReviewEngine.ScreenOut(new ItemScreen { NewWorkOnly = true }, New(331.31), new ScreenValues(MinArea: 1000));
         Assert.NotNull(r);
         Assert.Contains("1,000㎡ 미만", r!.Value.Reason);
         Assert.Equal("연면적 331.31 ㎡ < 1,000 ㎡", r.Value.Calculation);
@@ -45,16 +45,16 @@ public class ItemScreenTests
     public void 증축은_증가분으로_본다()
     {
         // 기존 900 → 1,950 : 증가 1,050㎡ ≥ 1,000 → 거르지 않는다(AI가 본다)
-        Assert.Null(ReviewEngine.ScreenOut(new ItemScreen { NewWorkOnly = true, MinArea = 1000 }, Remodel(900, 1950)));
+        Assert.Null(ReviewEngine.ScreenOut(new ItemScreen { NewWorkOnly = true }, Remodel(900, 1950), new ScreenValues(MinArea: 1000)));
         // 기존 900 → 1,200 : 증가 300㎡ → 해당없음
-        Assert.NotNull(ReviewEngine.ScreenOut(new ItemScreen { NewWorkOnly = true, MinArea = 1000 }, Remodel(900, 1200)));
+        Assert.NotNull(ReviewEngine.ScreenOut(new ItemScreen { NewWorkOnly = true }, Remodel(900, 1200), new ScreenValues(MinArea: 1000)));
     }
 
     [Fact]
     public void 공공_전용_항목은_민간이면_해당없음()
     {
-        var s = new ItemScreen { NewWorkOnly = true, MinArea = 3000, PublicOnly = true };
-        Assert.Contains("민간 건축물", ReviewEngine.ScreenOut(s, New(5000))!.Value.Reason);
-        Assert.Null(ReviewEngine.ScreenOut(s, New(5000, isPublic: true)));
+        var s = new ItemScreen { NewWorkOnly = true, PublicOnly = true }; var v = new ScreenValues(MinArea: 3000);
+        Assert.Contains("민간 건축물", ReviewEngine.ScreenOut(s, New(5000), v)!.Value.Reason);
+        Assert.Null(ReviewEngine.ScreenOut(s, New(5000, isPublic: true), v));
     }
 }

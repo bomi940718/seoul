@@ -28,8 +28,10 @@ public static class ArticleText
     {
         var text = body ?? "";
         var marks = new List<int>();
+        // 'ⓛ'(원 안 영문 소문자 l)을 ①로 잘못 쓴 원문이 있다(제주특별자치도 건축 조례 제23조 — 2026-11-23 확인).
+        // 그대로 두면 첫 항이 "머리글"로 버려진다.
         for (var i = 0; i < text.Length; i++)
-            if (text[i] >= FirstCircled && text[i] <= LastCircled) marks.Add(i);
+            if (text[i] >= FirstCircled && text[i] <= LastCircled || text[i] == 'ⓛ' && marks.Count == 0) marks.Add(i);
 
         if (marks.Count == 0) return text.Trim().Length > 0 ? new[] { text.Trim() } : Array.Empty<string>();
 

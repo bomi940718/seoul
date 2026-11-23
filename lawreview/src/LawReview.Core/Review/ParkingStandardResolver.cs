@@ -72,7 +72,7 @@ public static class ParkingStandardResolver
         {
             AreaPerSpace = hit.AreaPerSpace,
             Basis = "주차장법 시행령 [별표 1]",
-            MatchedUse = hit.Label,
+            MatchedUse = RowLabel(hit),
             Note = "지자체 주차장 조례가 이 기준을 강화·완화할 수 있습니다. 조례 별표를 확인하세요.",
             AnnexLink = annex?.Link ?? "",
         };
@@ -103,14 +103,16 @@ public static class ParkingStandardResolver
     {
         if (lines.Count == 0 || string.IsNullOrWhiteSpace(primaryUse)) return new ParkingStandard();
 
-        var hit = MatchUse(ParseOrdinanceRows(lines), primaryUse);
+        // 테두리 표("┃3.제1종근린생활시설 │시설면적 134㎡당 1대┃" — 서울 [별표 2])를 먼저, 없으면 목록("1. 용도 / ○ 시설면적 …" — 대전).
+        // 예전에는 목록만 읽어 서울은 줄을 하나도 못 찾고 모법 값(200㎡)으로 떨어졌다(2026-11-23 확인).
+        var hit = MatchUse(ParseRows(string.Join("\n", lines)), primaryUse) ?? MatchUse(ParseOrdinanceRows(lines), primaryUse);
         if (hit is null) return new ParkingStandard();
 
         return new ParkingStandard
         {
             AreaPerSpace = hit.AreaPerSpace,
             Basis = $"{ordinanceName} [별표]",
-            MatchedUse = hit.Label,
+            MatchedUse = RowLabel(hit),
             Note = hit.Proviso,     // "다만, 산업단지 공장용 건축물은 450㎡당 1대" 같은 단서
             AnnexLink = annexLink,
         };
@@ -197,12 +199,27 @@ public static class ParkingStandardResolver
         return rows;
     }
 
+    /// <summary>
+    /// 줄 이름 — 첫 줄만이 아니라 그 줄의 용도 이름 전부("제1종근린생활시설, 제2종 근린생활시설, 숙박시설").
+    /// 표가 줄바꿈돼 "제2 / 종 근린생활시설"로 끊긴 것은 붙인다.
+    /// </summary>
+    private static string RowLabel(AnnexRow r) =>
+        r.Uses.Count == 0 ? r.Label : Regex.Replace(string.Join(", ", r.Uses), @"(\d)\s+종", "$1종");
+
     /// <summary>"7. 수련시설, 공장(아파트형은 제외한다)" → ["수련시설", "공장"]</summary>
     // (아래 SplitUses는 시행령·조례 양쪽에서 함께 쓴다)
     internal static List<string> SplitUses(string text)
     {
         var cleaned = Regex.Replace(text ?? "", @"^\s*\d+\.\s*", "");
-        cleaned = Regex.Replace(cleaned, @"[\(\[「][^\)\]」]*[\)\]」]?", " ");   // 괄호 안 단서 제거
+        // 괄호 안 단서 제거 — "(「건축법 시행령」 별표 1 제3호바목 … 제외한다)"처럼 겹친 괄호는 안쪽(「」)부터 지운다.
+        cleaned = Regex.Replace(cleaned, @"「[^」]*」", " ");
+        for (var guard = 0; guard < 5; guard++)
+        {
+            var next = Regex.Replace(cleaned, @"\([^()]*\)|\[[^\[\]]*\]", " ");
+            if (next == cleaned) break;
+            cleaned = next;
+        }
+        cleaned = Regex.Replace(cleaned, @"[\(\[][^\)\]]*$", " ");   // 줄이 잘려 닫히지 않은 괄호
         return cleaned.Split(new[] { ',', '·', 'ㆍ' }, StringSplitOptions.RemoveEmptyEntries)
             .Select(s => s.Trim())
             .Where(s => s.Length >= 2)

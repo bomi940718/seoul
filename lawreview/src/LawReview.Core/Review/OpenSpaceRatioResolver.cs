@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using LawReview.Core.LawApi;
 
 namespace LawReview.Core.Review;
@@ -24,11 +25,12 @@ public static class OpenSpaceRatioResolver
     private const string ArticleTitle = "공개 공지";
 
     /// <summary>건축조례에서 공개공지 비율을 읽는다. 못 찾으면 Rules가 빈 결과.</summary>
-    public static OpenSpaceStandard Resolve(LawText? ordinance)
+    /// <param name="linked">법제처 연계로 찾은 조문(건축법 시행령 제27조의2 → 조례 조문). 먼저 본다.</param>
+    public static OpenSpaceStandard Resolve(LawText? ordinance, IReadOnlyList<Article>? linked = null)
     {
         if (ordinance is null) return new OpenSpaceStandard();
 
-        foreach (var article in ordinance.FindArticlesByTitle(ArticleTitle))
+        foreach (var article in OrdinanceLocator.Candidates(ordinance, ArticleTitle, linked))
         {
             foreach (var paragraph in ArticleText.Paragraphs(article.Body))
             {
@@ -64,7 +66,19 @@ public static class OpenSpaceRatioResolver
     /// **완화 조항은 제외하고**, 비율 또는 대지면적을 말하는 첫 항만 쓴다.
     /// </summary>
     private static bool IsAreaParagraph(string paragraph) =>
-        !paragraph.Contains("완화") && (paragraph.Contains("비율") || paragraph.Contains("대지면적"));
+        !paragraph.Contains("완화") && (paragraph.Contains("비율") || paragraph.Contains("대지면적") || HeadRatio(paragraph) is not null);
+
+    /// <summary>
+    /// 항 머리(첫 호 앞)에 공개공지 비율이 하나 있는 조례 — 순천 제33조 "…공개공지 10퍼센트를 확보하여야 하는 건축물의 용도는
+    /// 다음 각 호와 같다. 1. 문화 및 집회시설 2. 종교시설 …"(2026-11-23 확인). 그 비율을 돌려준다. 아니면 null.
+    /// </summary>
+    private static double? HeadRatio(string paragraph)
+    {
+        var first = ArticleText.Clauses(paragraph).FirstOrDefault();
+        var cut = first is null ? -1 : paragraph.IndexOf("1.", StringComparison.Ordinal);
+        var head = cut > 0 ? paragraph[..cut] : "";
+        return head.Contains("공개공지") && head.Contains("확보") && head.Contains("용도") ? ArticleText.Ratio(head) : null;
+    }
 
     private static List<OpenSpaceRule> ParseRules(string paragraph)
     {
@@ -85,6 +99,14 @@ public static class OpenSpaceRatioResolver
             // "2. 면적 : … 대지면적의 10퍼센트 이상"처럼 용도 구분이 없는 조례(서울)는
             // 용도 목록을 비워 모든 용도에 적용되는 행으로 둔다.
             rules.Add(new OpenSpaceRule(uses, ratio, clause.Trim()));
+        }
+
+        // 항 머리에 비율이 하나 있고 호가 용도 목록인 조례(순천) — 나열된 용도에 그 비율을 적용한다.
+        if (rules.Count == 0 && HeadRatio(paragraph) is double head)
+        {
+            var uses = ArticleText.Clauses(paragraph).Where(c => !c.StartsWith("삭제"))
+                .Select(c => Regex.Replace(c, @"\s*<[^>]*>\s*$", "").Trim()).Where(c => c.Length > 0).ToList();
+            if (uses.Count > 0) rules.Add(new OpenSpaceRule(uses, head, paragraph.Trim()));
         }
 
         // 호가 아예 없고 항 본문에 비율만 있는 조례도 있다.

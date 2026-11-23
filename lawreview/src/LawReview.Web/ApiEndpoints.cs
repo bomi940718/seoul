@@ -14,7 +14,7 @@ namespace LawReview.Web;
 /// <summary>화면(HTML)이 호출하는 엔진 API. 계산·조회는 전부 LawReview.Core가 수행한다.</summary>
 public static class ApiEndpoints
 {
-    private static readonly HttpClient Http = CreateHttpClient();
+    internal static readonly HttpClient Http = CreateHttpClient();
 
     private static HttpClient CreateHttpClient()
     {
@@ -24,8 +24,20 @@ public static class ApiEndpoints
         return http;
     }
 
-    public static void Map(WebApplication app)
+    /// <param name="publicMode">
+    /// 공개 모드(중개사·건축주 입구만). 설정·키·프로젝트 저장·파일 열기 같은 건축사 전용 API를 아예 등록하지 않는다 —
+    /// 이 모드로 띄운 서버에는 그 주소 자체가 없다(404).
+    /// </param>
+    public static void Map(WebApplication app, bool publicMode = false)
     {
+        app.MapGet("/api/ping", () => Results.Ok(new { ok = true, mode = publicMode ? "public" : "architect" }));
+
+        // 공개 입구(중개사·건축주) API — 두 모드 모두에 있다.
+        PublicEndpoints.Map(app);
+        if (publicMode) return;
+
+        // ══ 여기부터 건축사 전용 ══════════════════════════════════════════
+
         // ── 설정 (키 보유 여부만 노출, 값은 내보내지 않는다) ──────────────
         app.MapGet("/api/settings", () =>
         {
@@ -389,46 +401,61 @@ public static class ApiEndpoints
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(req.Path) { UseShellExecute = true });
             return Results.Ok(new { opened = true });
         });
-
-        app.MapGet("/api/ping", () => Results.Ok(new { ok = true }));
     }
 
     /// <summary>
-    /// 부설주차장 설치기준(시설면적 N㎡당 1대)을 주차장법 시행령 별표 1에서 가져오고,
-    /// 해당 지자체 주차장 조례의 별표 원문 링크를 함께 준다.
-    /// (조례 별표는 HWP 첨부라 값을 읽을 수 없어 사용자가 직접 확인해야 한다)
+    /// 용도 하나의 부설주차장 설치기준만 가져온다(공개 입구 카드용). 기초 조례 → 광역 조례 → 주차장법 시행령 별표 1.
+    /// 비율(장애인·확장형·친환경)은 읽지 않는다 — 그것은 건축사 검토의 몫이다.
+    /// </summary>
+    internal static async Task<ParkingStandard?> ResolveParkingStandardAsync(
+        AppSettings s, string province, string city, string use)
+    {
+        if (s.MolegApiKey.Length == 0 || string.IsNullOrWhiteSpace(use)) return null;
+        try
+        {
+            var moleg = new MolegClient(Http, s.MolegApiKey);
+            var decree = await moleg.GetLawTextByIdAsync(ParkingRatioResolver.ParkingDecreeId);
+            var annexes = new List<OrdinanceAnnex>();
+            foreach (var authority in Municipality.OrdinanceHierarchy(province, city))
+                if (await ParkingRatioResolver.FindParkingOrdinanceAsync(moleg, authority) is { } ord)
+                    annexes.Add(new OrdinanceAnnex(ord.Name, ord.Link, ord.AnnexLines));
+            return ParkingStandardResolver.ResolveChain(annexes, decree, use.Trim());
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException or TaskCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 부설주차장 설치기준(시설면적 N㎡당 1대)을 조례 별표 → 주차장법 시행령 별표 1 순으로 가져오고,
+    /// 장애인전용·확장형·친환경 비율을 현행 원문(시행령·시행규칙·조례)에서 읽어 함께 준다.
+    /// 용도를 모르면 설치기준은 건너뛰고 비율만 준다(비율은 용도와 상관없이 읽힌다).
     /// </summary>
     private static async Task<object?> ResolveParkingAsync(
         AppSettings s, string province, string city, string? primaryUse)
     {
-        if (s.MolegApiKey.Length == 0 || string.IsNullOrWhiteSpace(primaryUse)) return null;
+        if (s.MolegApiKey.Length == 0) return null;
 
         try
         {
             var moleg = new MolegClient(Http, s.MolegApiKey);
-            var hits = await moleg.SearchAsync("주차장법 시행령", LawTarget.Law);
-            var best = ReviewEngine.PickBestMatch(hits, "주차장법 시행령");
-            if (best is null) return null;
+            var decree = await moleg.GetLawTextByIdAsync(ParkingRatioResolver.ParkingDecreeId);
 
-            var decree = await moleg.GetLawTextAsync(best.SerialNo, LawTarget.Law);
-
-            // 법 위계대로 조례를 모은다: 기초(시·군) → 광역(도). 각 별표(HWP)를 받아 읽는다.
-            var annexes = new List<OrdinanceAnnex>();
+            // 법 위계대로 조례를 모은다: 기초(시·군) → 광역(도). 본문과 별표(HWP)를 함께 받는다.
+            // 별표가 여러 개면(주차요금표·표지판 등) 어느 것이 설치기준인지 제목만으로는 모르므로 전부 이어 붙여 찾는다.
+            var sources = new List<OrdinanceSource>();
             foreach (var authority in Municipality.OrdinanceHierarchy(province, city))
-            {
-                var ord = await FindParkingOrdinanceAsync(moleg, authority);
-                if (ord is null) continue;
-                // 별표가 여러 개면(주차요금표·표지판 등) 어느 것이 설치기준인지 제목만으로는 모른다.
-                // 전부 받아 이어 붙인 뒤 기준을 찾는다.
-                var lines = new List<string>();
-                foreach (var link in ord.Value.Links)
-                    lines.AddRange(await DownloadAnnexTextAsync(link));
-                annexes.Add(new OrdinanceAnnex(ord.Value.Name, ord.Value.Links.FirstOrDefault() ?? "", lines));
-            }
+                if (await ParkingRatioResolver.FindParkingOrdinanceAsync(moleg, authority) is { } ord) sources.Add(ord);
+            var annexes = sources.Select(o => new OrdinanceAnnex(o.Name, o.Link, o.AnnexLines)).ToList();
+
+            // 장애인전용·확장형·친환경 비율 — 같은 조례·시행령을 다시 받지 않고 원문에서 읽는다.
+            var ratios = await ParkingRatioResolver.ResolveAsync(moleg, province, city, sources, decree);
+            if (string.IsNullOrWhiteSpace(primaryUse)) return new { ratios };
 
             // 기초 조례 → 광역 조례 → 모법 → (모법의 "그 밖의 건축물")
             var std = ParkingStandardResolver.ResolveChain(annexes, decree, primaryUse!);
-            if (std.AreaPerSpace is null) return null;
+            if (std.AreaPerSpace is null) return new { ratios };
 
             return new
             {
@@ -439,40 +466,13 @@ public static class ApiEndpoints
                 ordinanceName = annexes.FirstOrDefault()?.Name,
                 ordinanceAnnexLink = annexes.FirstOrDefault()?.Link,
                 checkedOrdinances = annexes.Select(a => a.Name),
+                ratios,
             };
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException)
         {
             return null;
         }
-    }
-
-    /// <summary>
-    /// 지자체 주차장 조례를 찾는다. 이름이 지자체마다 달라("○○시 주차장 조례",
-    /// "○○시 주차장 설치 및 관리 조례") 검색 결과에서 골라야 한다.
-    /// </summary>
-    private static async Task<(string Name, IReadOnlyList<string> Links)?> FindParkingOrdinanceAsync(
-        MolegClient moleg, string authority)
-    {
-        if (authority.Length == 0) return null;
-        var hits = await moleg.SearchAsync($"{authority} 주차장", LawTarget.Ordinance);
-
-        // 부설주차장 설치기준을 담은 "본체" 조례만 골라야 한다.
-        // 무료개방·지원·요금·특별회계 같은 곁가지 조례가 잡히면 엉뚱한 별표를 읽게 된다.
-        static bool IsSideOrdinance(string n) =>
-            n.Contains("개방") || n.Contains("지원") || n.Contains("특별회계") || n.Contains("기금")
-            || n.Contains("공공청사") || n.Contains("전용주차") || n.Contains("운영");
-
-        var best = hits.FirstOrDefault(h => h.Name == $"{authority} 주차장 조례")
-                   ?? hits.FirstOrDefault(h => h.Name == $"{authority} 주차장 설치 및 관리 조례")
-                   ?? hits.FirstOrDefault(h => h.Name.StartsWith($"{authority} 주차장")
-                                               && h.Name.EndsWith("조례") && !IsSideOrdinance(h.Name));
-        if (best is null) return null;
-
-        var text = await moleg.GetLawTextAsync(best.SerialNo, LawTarget.Ordinance);
-        var links = (text.Annexes ?? Array.Empty<Annex>())
-            .Select(a => a.Link).Where(l => l.Length > 0).Distinct().ToList();
-        return (best.Name, links);
     }
 
     /// <summary>
@@ -486,15 +486,12 @@ public static class ApiEndpoints
         try
         {
             var moleg = new MolegClient(Http, s.MolegApiKey);
-            foreach (var authority in Municipality.OrdinanceHierarchy(province, city))
+            // 건축법 시행령 제27조(대지의 조경)를 받은 조례 조문을 연계로 찾는다. 연계가 없으면 "○○ 건축 조례" 이름 검색.
+            var chain = await new OrdinanceLocator(moleg).LocateChainAsync(ParentArticles.Landscape, province, city,
+                a => OrdinanceLocator.ByName(moleg, $"{a} 건축 조례"), "건축");
+            foreach (var located in chain)
             {
-                var name = $"{authority} 건축 조례";
-                var hits = await moleg.SearchAsync(name, LawTarget.Ordinance);
-                var best = ReviewEngine.PickBestMatch(hits, name);
-                if (best is null) continue;
-
-                var text = await moleg.GetLawTextAsync(best.SerialNo, LawTarget.Ordinance);
-                var std = LandscapeRatioResolver.Resolve(text);
+                var std = LandscapeRatioResolver.Resolve(located.Text, located.Linked);
                 if (std.Rules.Count == 0) continue;
 
                 return new
@@ -517,22 +514,6 @@ public static class ApiEndpoints
         }
     }
 
-    /// <summary>조례 별표 첨부(HWP)를 받아 본문 줄을 뽑는다. 실패하면 빈 목록(모법으로 넘어간다).</summary>
-    private static async Task<IReadOnlyList<string>> DownloadAnnexTextAsync(string? link)
-    {
-        if (string.IsNullOrWhiteSpace(link)) return Array.Empty<string>();
-        try
-        {
-            var bytes = await Http.GetByteArrayAsync(link);
-            // HWP가 아니면(안내 HTML 등) 조용히 넘긴다 — 모법 기준으로 떨어진다.
-            if (!HwpTextExtractor.LooksLikeHwp(bytes)) return Array.Empty<string>();
-            return HwpTextExtractor.ExtractLines(bytes);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        {
-            return Array.Empty<string>();
-        }
-    }
 
     /// <summary>검토 결과의 판정은 유지하고 프로젝트 정보만 최신 입력으로 바꾼다.</summary>
     private static ReviewResult CloneWithProject(ReviewResult src, ProjectInput project)
@@ -544,7 +525,7 @@ public static class ApiEndpoints
     }
 
     /// <summary>건축물대장. 키가 없으면 (null, 안내), 조회 실패면 (null, 오류) — 주소 조회 자체는 살린다.</summary>
-    private static async Task<(BuildingRegister? Register, string? Error)> ResolveRegisterAsync(AppSettings s, string pnu)
+    internal static async Task<(BuildingRegister? Register, string? Error)> ResolveRegisterAsync(AppSettings s, string pnu)
     {
         if (s.DataGoKrApiKey.Length == 0) return (null, "설정에서 공공데이터포털 키를 넣으면 건축물대장도 함께 채웁니다.");
         try { return (await new BuildingRegisterClient(Http, s.DataGoKrApiKey).GetAsync(pnu), null); }
@@ -610,7 +591,7 @@ public static class ApiEndpoints
     /// 용도지역 허용·불허 용도 규칙: 국토계획법 시행령 별표(제1호·제2호) + 지자체 도시계획 조례 별표.
     /// 법제처 키가 없거나 실패하면 null (주소 조회는 살린다).
     /// </summary>
-    private static async Task<ZoneUseRules?> ResolveZoneUseAsync(
+    internal static async Task<ZoneUseRules?> ResolveZoneUseAsync(
         AppSettings s, string province, string city, IReadOnlyList<string> zones)
     {
         var zone = ZoneUseResolver.PickUseZone(zones);
@@ -635,12 +616,20 @@ public static class ApiEndpoints
             IReadOnlyList<string>? lines = null;
             if (authority.Length > 0)
             {
-                var name = $"{authority} 도시계획 조례";
+                // 조례 이름은 연계로 정한다(건폐율 조문을 받은 그 도시계획 조례) — 군은 "○○군 군계획 조례"다(3-A).
+                var located = (await new OrdinanceLocator(moleg).LocateAsync(ParentArticles.Coverage, authority,
+                    OrdinanceLocator.ByName(moleg, $"{authority} 도시계획 조례"), "계획")).FirstOrDefault();
+                var name = located?.Text.Name is { Length: > 0 } n ? n : $"{authority} 도시계획 조례";
                 var annexes = await moleg.SearchOrdinanceAnnexesAsync(name);
                 var hit = annexes.FirstOrDefault(a =>
                     ZoneUseResolver.Norm(a.LawName) == ZoneUseResolver.Norm(name)
                     && ZoneUseResolver.Norm(a.Name).Contains(zone)
                     && ZoneUseResolver.Norm(a.Name).Contains("건축할수"));
+                // 별표 검색 색인에 없으면 본문 조회에 딸려 온 별표 목록에서 찾는다.
+                if (hit is null && located?.Text.Annexes?.FirstOrDefault(a =>
+                        ZoneUseResolver.Norm(a.Title).Contains(zone) && ZoneUseResolver.Norm(a.Title).Contains("건축할수")
+                        && a.Link.Length > 0) is { } own)
+                    hit = new AnnexSummary(name, own.Title, own.Number, own.Kind, own.Link);
                 if (hit is not null)
                 {
                     lines = await moleg.DownloadAnnexTextAsync(hit.Link);
@@ -648,6 +637,22 @@ public static class ApiEndpoints
                     {
                         ordName = hit.LawName;
                         annexTitle = lines.FirstOrDefault(l => l.Contains("별표")) ?? $"별표 {hit.Number}";
+                    }
+                }
+                // 별표가 한 파일에 모여 있는 조례("별표 1 ~ 별표 25" — 가평군 군계획 조례, 2026-11-23 확인):
+                // 파일을 받아 그 용도지역 별표("제2종일반주거지역안에서 건축할 수 있는 건축물") 부분만 자른다.
+                if (lines is not { Count: > 0 } && located?.Text.Annexes is { Count: > 0 } all)
+                {
+                    foreach (var bundle in all.Where(a => a.Link.Length > 0 && (all.Count == 1 || a.Title.Contains('~'))))
+                    {
+                        var whole = await moleg.DownloadAnnexTextAsync(bundle.Link);
+                        var part = AnnexText.Section(whole, zone + "안에서건축할") is { Count: > 0 } p1 ? p1
+                                 : AnnexText.Section(whole, zone + "에서건축할");
+                        if (part.Count == 0) continue;
+                        lines = part;
+                        ordName = name;
+                        annexTitle = part.FirstOrDefault(l => l.Contains("별표")) ?? bundle.Title;
+                        break;
                     }
                 }
             }
@@ -666,7 +671,7 @@ public static class ApiEndpoints
     /// 지자체 도시계획조례에서 용도지역별 법정 건폐율·용적률을 찾는다.
     /// 법제처 키가 없거나 조회에 실패하면 조용히 빈 결과를 돌려준다(자동조회 자체는 살린다).
     /// </summary>
-    private static async Task<ZoningLimitLookup> ResolveZoningLimitsAsync(
+    internal static async Task<ZoningLimitLookup> ResolveZoningLimitsAsync(
         AppSettings s, string province, string city, IReadOnlyList<string> zones)
     {
         if (s.MolegApiKey.Length == 0 || province.Length == 0 || zones.Count == 0)
@@ -676,18 +681,26 @@ public static class ApiEndpoints
         {
             var moleg = new MolegClient(Http, s.MolegApiKey);
             // 도시계획조례를 제정하는 지자체를 골라야 한다(도 산하는 시·군이 제정).
-            var name = $"{Municipality.OrdinanceAuthority(province, city)} 도시계획 조례";
-            var hits = await moleg.SearchAsync(name, LawTarget.Ordinance);
-            var best = ReviewEngine.PickBestMatch(hits, name);
-            if (best is null) return new ZoningLimitLookup();
-
-            var text = await moleg.GetLawTextAsync(best.SerialNo, LawTarget.Ordinance);
-            return ZoningLimitResolver.Resolve(text, zones);
+            // 법제처 연계(시행령 제84조·제85조 → 조례 조문)로 찾는다 — 군은 이름이 "○○군 군계획 조례"라 이름 짐작으로는 못 찾는다(3-A).
+            var (cov, far) = await LocateZoningOrdinancesAsync(moleg, province, city);
+            return await ZoningLimitResolver.ResolveAsync(new OrdinanceLocator(moleg), cov, far, zones);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException)
         {
             return new ZoningLimitLookup();
         }
+    }
+
+    /// <summary>건폐율(시행령 제84조)·용적률(제85조)을 받은 도시계획 조례. 연계가 없으면 "○○ 도시계획 조례" 이름 검색.</summary>
+    internal static async Task<(LocatedOrdinance? Coverage, LocatedOrdinance? FloorArea)> LocateZoningOrdinancesAsync(
+        MolegClient moleg, string province, string city)
+    {
+        var authority = Municipality.OrdinanceAuthority(province, city);
+        var locator = new OrdinanceLocator(moleg);
+        var byName = OrdinanceLocator.ByName(moleg, $"{authority} 도시계획 조례");
+        var cov = locator.LocateAsync(ParentArticles.Coverage, authority, byName, "계획");
+        var far = locator.LocateAsync(ParentArticles.FloorArea, authority, byName, "계획");
+        return ((await cov).FirstOrDefault(), (await far).FirstOrDefault());
     }
 }
 

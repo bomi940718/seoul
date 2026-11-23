@@ -61,9 +61,10 @@ public static class QuantitativeCalculator
             o.LandscapeFormula = $"{N(o.RequiredLandscapeArea.Value)} m² 이상";
         }
 
-        o.Parking = CalculateParking(p.GrossFloorArea, p.Parking);
+        var eco = ContextOf(p);
+        o.Parking = CalculateParking(p.GrossFloorArea, p.Parking, eco: eco);
         if (o.MaxGrossFloorArea is double legalGfa)
-            o.ParkingAtLegalMax = CalculateParking(legalGfa, p.Parking, isLegalColumn: true);
+            o.ParkingAtLegalMax = CalculateParking(legalGfa, p.Parking, isLegalColumn: true, eco: eco);
 
         if (p.HasExisting) ApplyExisting(o, p);
 
@@ -104,7 +105,7 @@ public static class QuantitativeCalculator
                 $"{N(p.ExistingGrossFloorArea)} m² / {N(p.SiteArea)} m² x 100 = {N(o.ExistingFloorAreaRatio.Value)} %";
         }
 
-        o.ExistingParking = CalculateParking(p.ExistingGrossFloorArea, p.Parking);
+        o.ExistingParking = CalculateParking(p.ExistingGrossFloorArea, p.Parking, eco: ContextOf(p));
         var added = o.Parking.TotalSpaces - o.ExistingParking.TotalSpaces;
         o.AdditionalParkingSpaces = added;
         o.AdditionalParkingFormula =
@@ -115,9 +116,12 @@ public static class QuantitativeCalculator
     /// <summary>
     /// 부설주차장 대수 산정.
     /// 총 대수: 소수점 이하 0.5 이상이면 올림, 미만이면 버림 (주차장법 시행령 별표1 비고).
-    /// 장애인전용: 총 대수의 일정 비율 이상, 반올림하되 최소 1대.
+    /// 장애인전용·확장형·친환경: **현행 원문에서 읽은 규칙**(<see cref="ParkingRule.Disabled"/> 등)의 비율·대상 규모·끝수로만
+    /// 산정한다 — 코드에 박힌 비율은 없다. 규칙을 읽지 못한 부분은 산정식에 그대로 적는다(빈칸·추정값으로 두지 않는다).
     /// </summary>
-    public static ParkingResult CalculateParking(double grossFloorArea, ParkingRule rule, bool isLegalColumn = false)
+    /// <param name="eco">친환경 대상 판단에 쓰는 프로젝트 사정(용도·신축 여부·공공 여부·기존 건축허가일). 없으면 용도 미입력으로 본다.</param>
+    public static ParkingResult CalculateParking(double grossFloorArea, ParkingRule rule, bool isLegalColumn = false,
+        EcoContext? eco = null)
     {
         var r = new ParkingResult();
         r.RawSpaces = rule.AreaPerSpace > 0 ? grossFloorArea / rule.AreaPerSpace : 0;
@@ -126,51 +130,100 @@ public static class QuantitativeCalculator
             $"{N(grossFloorArea)} m² / {N(rule.AreaPerSpace)} m² = {N(r.RawSpaces)} 대 ({r.TotalSpaces} 대)";
 
         // 전체 행 표기: 장애인 의무 대상이면 "(장애인 포함)"을 붙이고, 법정 열은 "이상"을 덧붙인다.
-        var includeNote = r.TotalSpaces >= rule.DisabledMinTotal ? " (장애인 포함)" : "";
+        var includeNote = rule.Disabled?.MinTotal is int dmin && r.TotalSpaces >= dmin ? " (장애인 포함)" : "";
         r.TotalDisplay = isLegalColumn
             ? $"{r.TotalSpaces} 대 이상{includeNote}"
             : $"{r.TotalSpaces} 대{includeNote}";
 
-        // 장애인전용: 편의증진법 시행령 별표 2 — 부설주차장 10대 미만 제외, "소수점 이하의 끝수는 이를 1대로 본다"(올림).
-        if (r.TotalSpaces >= rule.DisabledMinTotal)
-        {
-            r.RawDisabled = r.TotalSpaces * rule.DisabledRatio;
-            r.DisabledSpaces = Math.Max(1, (int)Math.Ceiling(Math.Round(r.RawDisabled.Value, 6)));
-            r.DisabledFormula =
-                $"{r.TotalSpaces} 대 x {(rule.DisabledRatio * 100).ToString("0.00", Ci)} % = {N(r.RawDisabled.Value)} 대 ({r.DisabledSpaces} 대)";
-        }
-        else
-        {
-            r.DisabledFormula = $"해당 없음 (주차대수 {rule.DisabledMinTotal}대 이상 해당)";
-        }
+        // 장애인전용: 주차장법 시행령 별표 1 비고(10대 미만 제외·2~4% 범위) + 조례 비율 + 편의증진법 시행령 별표 2(끝수 올림).
+        (r.RawDisabled, r.DisabledSpaces, r.DisabledFormula) = Share(r.TotalSpaces, rule.Disabled, rule.Disabled?.Ratio,
+            rule.Disabled?.FloorRatio, "주차대수", "대", "조례 비율 확인 필요");
 
-        if (r.TotalSpaces >= rule.ExpandedMinTotal)
-        {
-            r.RawExpanded = r.TotalSpaces * rule.ExpandedRatio;
-            r.ExpandedSpaces = Math.Max(1, (int)Math.Round(r.RawExpanded.Value, MidpointRounding.AwayFromZero));
-            r.ExpandedFormula =
-                $"{r.TotalSpaces} 대 x {(rule.ExpandedRatio * 100).ToString("0.00", Ci)} % = {N(r.RawExpanded.Value)} 대 ({r.ExpandedSpaces} 대)";
-        }
-        else
-        {
-            // 대상이 아니면 검토서에 그 사실을 적는다 (빈칸으로 두지 않는다).
-            r.ExpandedFormula = $"해당 없음 (주차대수 {rule.ExpandedMinTotal}대 이상 해당)";
-        }
+        // 확장형: 주차장법 시행규칙 제11조(50대 이상 부설주차장) → 제6조(30퍼센트 이상). 끝수 규정 없음 → "이상"을 채우는 최소 대수.
+        (r.RawExpanded, r.ExpandedSpaces, r.ExpandedFormula) = Share(r.TotalSpaces, rule.Expanded, rule.Expanded?.Ratio,
+            rule.Expanded?.FloorRatio, "주차대수", "대", "비율 확인 필요");
 
-        if (r.TotalSpaces >= rule.EcoMinTotal)
-        {
-            r.RawEco = r.TotalSpaces * rule.EcoRatio;
-            r.EcoSpaces = Math.Max(1, (int)Math.Round(r.RawEco.Value, MidpointRounding.AwayFromZero));
-            r.EcoFormula =
-                $"{r.TotalSpaces} 대 x {(rule.EcoRatio * 100).ToString("0.00", Ci)} % = {N(r.RawEco.Value)} 대 ({r.EcoSpaces} 대)";
-        }
-        else
-        {
-            r.EcoFormula = $"해당 없음 (주차대수 {rule.EcoMinTotal}대 이상 해당)";
-        }
-
+        // 친환경: 같은 법 시행령 제18조의5(대상 용도·총주차대수)·제18조의6(비율·기축시설·반올림) + 시·도 조례.
+        (r.RawEco, r.EcoSpaces, r.EcoFormula) = EcoShare(r.TotalSpaces, rule.Eco, eco);
         return r;
     }
+
+    /// <summary>비율 산정 한 줄. (원값, 대수, 산정식) — 대상이 아니면 원값·대수는 null이고 산정식에 사유를 적는다.</summary>
+    private static (double? Raw, int? Spaces, string Formula) Share(int total, ParkingRatio? rule, double? ratio,
+        double? floorRatio, string totalLabel, string unit, string floorNote, string? extra = null)
+    {
+        if (rule is null) return (null, null, "기준 미조회 — 자동조회(또는 검토 실행) 뒤 현행 원문 비율로 산정");
+        if (rule.MinTotal is not int min)
+            return (null, null, $"대상 규모를 현행 원문에서 읽지 못함 — 확인 필요{Tail(rule.Note)}");
+        if (total < min) return (null, null, $"해당 없음 ({totalLabel} {min}{unit} 이상 해당)");
+
+        var useFloor = ratio is null;
+        if ((ratio ?? floorRatio) is not double rt)
+            return (null, null, $"비율을 현행 원문에서 읽지 못함 — 확인 필요{Tail(rule.Note)}");
+
+        var raw = total * rt;
+        int? spaces = rule.Rounding switch
+        {
+            "ceil" => (int)Math.Ceiling(Math.Round(raw, 6)),
+            "round" => (int)Math.Round(raw, MidpointRounding.AwayFromZero),
+            _ => null,
+        };
+        var formula = $"{total} 대 x {(rt * 100).ToString("0.00", Ci)} % = {N(raw)} 대 " +
+                      (spaces is int s ? $"({s} 대)" : "(끝수 처리 문구 확인 필요)");
+        if (extra is not null) formula += $" — {extra}";
+        if (useFloor) formula += $" — 법령 하한 적용, {floorNote}";
+        return (raw, spaces, formula);
+    }
+
+    private static (double? Raw, int? Spaces, string Formula) EcoShare(int total, EcoParkingRatio? rule, EcoContext? ctx)
+    {
+        if (rule is null) return Share(total, null, null, null, "", "", "");
+        if (rule.MinTotal is int min && total < min) return (null, null, $"해당 없음 (총주차대수 {min}개 이상 해당)");
+
+        var (target, detail) = ParkingRatioResolver.MatchTargetUse(rule, ctx?.Uses ?? Array.Empty<string>());
+        if (target == false) return (null, null, $"해당 없음 ({detail})");
+
+        // 기축시설: 기준일 전에 건축허가를 받은 시설 중 공공기축시설이 아닌 것(시행령 제18조의6제1항 단서).
+        var notes = new List<string>();
+        var existing = false;
+        if (ctx is { IsNew: false } && rule.ExistingCutoff is { } cutoff && !ctx.IsPublic)
+        {
+            if (NormalizeDate(ctx.PermitDate) is { } permit) existing = string.CompareOrdinal(permit, cutoff) < 0;
+            // 대장에 허가일이 없을 때: 허가(신고)는 사용승인보다 앞서므로 사용승인일이 기준일 전이면 허가도 기준일 전이다.
+            // 사용승인일이 기준일 이후면 허가일은 알 수 없다 — 그때는 정하지 않는다.
+            else if (NormalizeDate(ctx.ApprovalDate) is { } approval && string.CompareOrdinal(approval, cutoff) < 0)
+            {
+                existing = true;
+                notes.Add($"대장 허가일 없음 — 사용승인일 {approval}이 {cutoff} 전이므로 허가도 그 전");
+            }
+            else notes.Add($"기존 건축허가일 미확인 — {cutoff} 전 허가 기축시설이면 기축시설 비율");
+        }
+        if (existing) notes.Insert(0, "기축시설");
+        if (target is null) notes.Add($"대상 여부 확인 필요 ({detail})");
+
+        var ratio = existing ? rule.ExistingRatio : rule.Ratio;
+        var floor = existing ? rule.ExistingFloorRatio : rule.FloorRatio;
+        return Share(total, rule, ratio, floor, "총주차대수", "개", "시ㆍ도 조례 확인 필요",
+            notes.Count > 0 ? string.Join(", ", notes) : null);
+    }
+
+    /// <summary>"2021.3.5" / "20210305" / "2021-03-05" → "2021-03-05". 못 읽으면 null.</summary>
+    internal static string? NormalizeDate(string? s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return null;
+        var digits = new string(s.Where(char.IsDigit).ToArray());
+        var m = System.Text.RegularExpressions.Regex.Match(s, @"(\d{4})\D+(\d{1,2})\D+(\d{1,2})");
+        if (m.Success) return $"{m.Groups[1].Value}-{int.Parse(m.Groups[2].Value):00}-{int.Parse(m.Groups[3].Value):00}";
+        return digits.Length == 8 ? $"{digits[..4]}-{digits[4..6]}-{digits[6..]}" : null;
+    }
+
+    private static string Tail(string? note) => string.IsNullOrEmpty(note) ? "" : $" ({note})";
+
+    /// <summary>친환경 대상 판단에 쓰는 프로젝트 사정.</summary>
+    public static EcoContext ContextOf(ProjectInput p) => new(
+        new[] { p.PrimaryUse }.Concat(p.Buildings.SelectMany(b => b.Floors).Select(f => f.Use))
+            .Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u.Trim()).Distinct().ToList(),
+        p.Mode == ProjectMode.신축, p.IsPublic, p.ExistingPermitDate, p.ExistingApprovalDate);
 
     /// <summary>단수가 0.5 이상이면 올림, 미만이면 버림.</summary>
     internal static int RoundHalfUpFloor(double value)
@@ -234,6 +287,10 @@ public sealed class DesignOverview
     public int? AdditionalParkingSpaces { get; set; }
     public string? AdditionalParkingFormula { get; set; }
 }
+
+/// <summary>친환경 전용주차구역 대상 판단에 쓰는 프로젝트 사정(용도 목록·신축 여부·공공 건축주 여부·기존 건축허가일).</summary>
+public sealed record EcoContext(IReadOnlyList<string> Uses, bool IsNew, bool IsPublic, string? PermitDate,
+    string? ApprovalDate = null);
 
 public sealed class ParkingResult
 {

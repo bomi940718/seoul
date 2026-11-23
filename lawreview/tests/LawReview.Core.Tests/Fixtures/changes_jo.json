@@ -1,0 +1,324 @@
+{"LawSearch": {
+    "law": [
+        {
+            "id": "1",
+            "조문정보": {"jo": {
+                "조문번호": "000706",
+                "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=002583&JO=000706&type=XML",
+                "num": "1",
+                "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291891&JO=000706&efYd=20261120&type=HTML",
+                "변경사유": "본조신설",
+                "조문시행일": "20261120",
+                "조문개정일": "20261117"
+            }},
+            "법령정보": {
+                "법령ID": "002583",
+                "법령일련번호": "291891",
+                "시행일자": "20261120",
+                "법령명한글": "교육공무원임용령",
+                "법령구분명": "대통령령",
+                "소관부처명": "교육부",
+                "공포번호": "36832",
+                "제개정구분명": "일부개정",
+                "공포일자": "20261117",
+                "소관부처코드": "1342000"
+            }
+        },
+        {
+            "id": "2",
+            "조문정보": {"jo": [
+                {
+                    "조문번호": "000600",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=000600&type=XML",
+                    "num": "1",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=000600&efYd=20261117&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261117",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "001200",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=001200&type=XML",
+                    "num": "2",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=001200&efYd=20261117&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261117",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "001603",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=001603&type=XML",
+                    "num": "3",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=001603&efYd=20261117&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261117",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "001902",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=001902&type=XML",
+                    "num": "4",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=001902&efYd=20261117&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261117",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002009",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=002009&type=XML",
+                    "num": "5",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=002009&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002010",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=002010&type=XML",
+                    "num": "6",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=002010&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002011",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=002011&type=XML",
+                    "num": "7",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=002011&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002012",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=002012&type=XML",
+                    "num": "8",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=002012&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002013",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=002013&type=XML",
+                    "num": "9",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=002013&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002014",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=002014&type=XML",
+                    "num": "10",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=002014&efYd=20261120&type=HTML",
+                    "변경사유": "본조신설",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002506",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=002506&type=XML",
+                    "num": "11",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=002506&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002507",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=002507&type=XML",
+                    "num": "12",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=002507&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002508",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=002508&type=XML",
+                    "num": "13",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=002508&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002509",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=002509&type=XML",
+                    "num": "14",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=002509&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002510",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004216&JO=002510&type=XML",
+                    "num": "15",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291915&JO=002510&efYd=20261120&type=HTML",
+                    "변경사유": "본조신설",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                }
+            ]},
+            "법령정보": {
+                "법령ID": "004216",
+                "법령일련번호": "291915",
+                "시행일자": "20261120",
+                "법령명한글": "영유아보육법 시행령",
+                "법령구분명": "대통령령",
+                "소관부처명": "교육부",
+                "공포번호": "36833",
+                "제개정구분명": "일부개정",
+                "공포일자": "20261117",
+                "소관부처코드": "1342000"
+            }
+        },
+        {
+            "id": "3",
+            "조문정보": {"jo": [
+                {
+                    "조문번호": "000200",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004291&JO=000200&type=XML",
+                    "num": "1",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291881&JO=000200&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "000202",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004291&JO=000202&type=XML",
+                    "num": "2",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291881&JO=000202&efYd=20261120&type=HTML",
+                    "변경사유": "본조신설",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "001202",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004291&JO=001202&type=XML",
+                    "num": "3",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291881&JO=001202&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "001400",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004291&JO=001400&type=XML",
+                    "num": "4",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291881&JO=001400&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "001404",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004291&JO=001404&type=XML",
+                    "num": "5",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291881&JO=001404&efYd=20261120&type=HTML",
+                    "변경사유": "본조신설",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "001502",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004291&JO=001502&type=XML",
+                    "num": "6",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291881&JO=001502&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002102",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004291&JO=002102&type=XML",
+                    "num": "7",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291881&JO=002102&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002300",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004291&JO=002300&type=XML",
+                    "num": "8",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291881&JO=002300&efYd=20261120&type=HTML",
+                    "변경사유": "본조신설",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                }
+            ]},
+            "법령정보": {
+                "법령ID": "004291",
+                "법령일련번호": "291881",
+                "시행일자": "20261120",
+                "법령명한글": "우정사업 운영에 관한 특례법 시행령",
+                "법령구분명": "대통령령",
+                "소관부처명": "과학기술정보통신부",
+                "공포번호": "36830",
+                "제개정구분명": "일부개정",
+                "공포일자": "20261117",
+                "소관부처코드": "1721000"
+            }
+        },
+        {
+            "id": "4",
+            "조문정보": {"jo": [
+                {
+                    "조문번호": "001502",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004708&JO=001502&type=XML",
+                    "num": "1",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291885&JO=001502&efYd=20261120&type=HTML",
+                    "변경사유": "본조신설",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002000",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004708&JO=002000&type=XML",
+                    "num": "2",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291885&JO=002000&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002200",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004708&JO=002200&type=XML",
+                    "num": "3",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291885&JO=002200&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                },
+                {
+                    "조문번호": "002400",
+                    "조문변경이력상세링크": "/DRF/lawService.do?OC=test&target=lsJoHstInf&ID=004708&JO=002400&type=XML",
+                    "num": "4",
+                    "조문링크": "/DRF/lawService.do?OC=test&target=eflaw&MST=291885&JO=002400&efYd=20261120&type=HTML",
+                    "변경사유": "조문변경",
+                    "조문시행일": "20261120",
+                    "조문개정일": "20261117"
+                }
+            ]},
+            "법령정보": {
+                "법령ID": "004708",
+                "법령일련번호": "291885",
+                "시행일자": "20261120",
+                "법령명한글": "전기통신사업법 시행령",
+                "법령구분명": "대통령령",
+                "소관부처명": "과학기술정보통신부,방송미디어통신위원회",
+                "공포번호": "36831",
+                "제개정구분명": "일부개정",
+                "공포일자": "20261117",
+                "소관부처코드": "1721000,1571000"
+            }
+        }
+    ],
+    "target": "lsJoHstInf",
+    "totalCnt": "19"
+}}

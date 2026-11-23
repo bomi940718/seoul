@@ -21,20 +21,38 @@ public sealed class ReviewEngine
 
     // 같은 법령을 항목마다 다시 받지 않도록 세션 내 캐시.
     private readonly Dictionary<string, LawText?> _lawCache = new();
+    // 조례 위치(모법 조문 + 지자체 → 찾은 조례·연계 조문)도 검토 한 번 안에서는 한 번만 찾는다.
+    private readonly Dictionary<string, LocatedOrdinance?> _locatedCache = new();
+    private readonly OrdinanceLocator _locator;
 
     public ReviewEngine(MolegClient law, IJudgmentProvider judge, IProgress<string>? progress = null,
-        IDistrictPlanProvider? districtPlan = null)
+        IDistrictPlanProvider? districtPlan = null, OrdinanceLinkCache? linkCache = null)
     {
         _law = law;
         _judge = judge;
         _progress = progress;
         _districtPlan = districtPlan;
+        _locator = new OrdinanceLocator(law, linkCache);
     }
 
     public async Task<ReviewResult> RunAsync(ProjectInput project, IReadOnlyList<ChecklistItem> checklist,
         CancellationToken ct = default)
     {
         var result = new ReviewResult { Project = project };
+
+        // 주차 비율(장애인전용·확장형·친환경)은 현행 원문에서 읽는다 — 화면 자동조회에서 이미 읽어 왔으면 그대로 쓴다.
+        if (checklist.Any(i => i.Id == "parking")
+            && (project.Parking.Disabled is null || project.Parking.Expanded is null || project.Parking.Eco is null))
+        {
+            Report("주차 비율(장애인전용·확장형·친환경)을 현행 원문에서 읽는 중...");
+            var ratios = await ParkingRatioResolver.ResolveAsync(_law, project.Province, project.City, ct: ct);
+            project.Parking.Disabled ??= ratios.Disabled;
+            project.Parking.Expanded ??= ratios.Expanded;
+            project.Parking.Eco ??= ratios.Eco;
+            if (project.Parking.ReadLaws.Count == 0) project.Parking.ReadLaws = ratios.ReadLaws;
+        }
+        foreach (var law in project.Parking.ReadLaws)
+            if (law.Name.Length > 0) result.ReviewedLaws.TryAdd(law.Name, law.EffectiveDate);
 
         Report("정량 항목 계산 중 (건폐율·용적률·주차)...");
         result.Overview = QuantitativeCalculator.Calculate(project);
@@ -43,20 +61,31 @@ public sealed class ReviewEngine
         {
             ct.ThrowIfCancellationRequested();
             Report($"검토 중: {item.Title}");
-            var row = new ReviewRow { Item = item, CriterionText = item.LegalCriterion };
+            // "법적 기준" 칸은 원문 발췌로만 채운다(아래 1-c). 사람이 쓴 요약(LegalCriterion)은 쓰지 않는다.
+            var row = new ReviewRow { Item = item };
 
             // 1) 근거 조문 원문 수집 — 검토서에 인용되는 유일한 출처.
             foreach (var basis in item.Basis)
             {
                 var lawName = ResolvePlaceholders(basis.LawName, project);
-                var lawText = await GetLawCachedAsync(lawName, basis.Target, ct);
+                // 조례는 받은 모법 조문이 있으면 법제처 연계로 찾는다(이름·조문 위치가 지자체마다 다르다 — 3-A).
+                LocatedOrdinance? located = null;
+                LawText? lawText;
+                if (basis.Target == LawTarget.Ordinance && ParentArticles.Parse(basis.Parent) is { } parent)
+                {
+                    located = await LocateCachedAsync(parent, AuthorityOf(basis.LawName, lawName, project), lawName, ct);
+                    lawText = located?.Text;
+                    if (located is not null) Report($"{item.Title}: {located.Trail}");
+                }
+                else lawText = await GetLawCachedAsync(lawName, basis.Target, ct, basis.LawId);
                 if (lawText is null)
                 {
                     row.Citations.Add(new CitedArticle(lawName, basis.Article ?? "-", "(조회 실패)",
-                        "법제처에서 해당 법령을 찾지 못했습니다. 법령명을 확인하세요.", ""));
+                        "법제처에서 해당 법령을 찾지 못했습니다. 법령명이 바뀌었거나 폐지됐을 수 있습니다.", ""));
                     continue;
                 }
-                result.ReviewedLaws.TryAdd(lawName, lawText.EffectiveDate);
+                // 검토법규 탭에는 법제처의 현행 이름으로 올린다(체크리스트 이름이 옛 이름이어도).
+                result.ReviewedLaws.TryAdd(lawText.Name.Length > 0 ? lawText.Name : lawName, lawText.EffectiveDate);
 
                 if (basis.Article is string artNo)
                 {
@@ -69,17 +98,7 @@ public sealed class ReviewEngine
                 }
                 else if (basis.ArticleTitleKeyword is string keyword)
                 {
-                    // 조례는 지자체마다 조문번호가 다르므로 제목 키워드로 찾는다. 제목에 없으면 본문 키워드로.
-                    var matches = keyword.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                        .SelectMany(k => lawText.FindArticlesByTitle(k))
-                        .DistinctBy(a => a.Number).ToList();
-                    // 본문 검색은 그 낱말이 가장 많이 나오는 조문 하나만 — 정의 조문(서울 제7조)이 잡히고,
-                    // 지나가며 언급만 하는 조문(제9조 회의 등)은 빠진다.
-                    if (matches.Count == 0 && basis.ArticleBodyKeyword is string bodyKey)
-                        matches = lawText.Articles
-                            .Select(a => (Art: a, Hits: CountOf(a.Body, bodyKey)))
-                            .Where(x => x.Hits > 0).OrderByDescending(x => x.Hits)
-                            .Take(1).Select(x => x.Art).ToList();
+                    var matches = PickOrdinanceArticles(lawText, located?.Linked, keyword, basis.ArticleBodyKeyword);
                     if (matches.Count > 0)
                         foreach (var art in matches)
                             row.Citations.Add(new CitedArticle(lawText.Name, art.Number, art.Title, art.Body, lawText.EffectiveDate));
@@ -104,6 +123,9 @@ public sealed class ReviewEngine
                 case "sunlight_height": await EnrichSunlightAsync(row, project, ct); break;
             }
 
+            // 1-c) 기준값과 "법적 기준" 원문 발췌 — 검토할 때마다 현행 원문에서 읽는다(대원칙 3).
+            var screenValues = await ResolveCriteriaAsync(item, project, row, ct);
+
             // 2) 판정.
             switch (item.Judgment)
             {
@@ -111,7 +133,13 @@ public sealed class ReviewEngine
                     ApplyQuantitative(row, item.Id, result.Overview, project);
                     break;
 
-                case JudgmentType.Ai when item.Screen is { } screen && ScreenOut(screen, project) is { } excluded:
+                case JudgmentType.Ai when screenValues.Problem is { } problem:
+                    // 대상 요건을 정한 원문 문구가 지금 원문에 없다 — 법이 바뀐 것이다. 옛 기준으로 거르지 않는다(대원칙 4).
+                    row.Applicability = Applicability.확인필요;
+                    row.Reason = problem;
+                    break;
+
+                case JudgmentType.Ai when item.Screen is { } screen && ScreenOut(screen, project, screenValues) is { } excluded:
                     // 대상 요건(행위·규모·주체)에 명백히 못 미치면 AI 없이 해당없음으로 확정한다.
                     row.Applicability = Applicability.해당없음;
                     row.Reason = excluded.Reason;
@@ -134,8 +162,7 @@ public sealed class ReviewEngine
                         try
                         {
                             var judgment = await _judge.JudgeAsync(item, valid, project, ct);
-                            row.Applicability = judgment.Applicability;
-                            row.Reason = judgment.Reason;
+                            (row.Applicability, row.Reason) = CheckEvidence(judgment, valid);
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException)
                         {
@@ -180,26 +207,180 @@ public sealed class ReviewEngine
     }
 
     /// <summary>
-    /// 대상 요건 거르기. 요건에 명백히 못 미치면 사유를 돌려주고(→ 해당없음), 판단이 필요하면 null(→ AI).
-    /// 대상 면적: 신축은 연면적, 그 밖에는 늘어나는 연면적(증축분). 면적이 늘지 않는 리모델링·용도변경은 신축·증축이 아니다.
+    /// AI 판정의 근거 문구가 **실제 인용 조문 원문에 있는지** 확인한다(대원칙 2).
+    /// 적용·해당없음 판정인데 근거 문구가 없거나 원문에서 찾지 못하면 그 판정은 버리고 확인필요로 둔다 —
+    /// 원문에 없는 기준으로 결론을 낸 것일 수 있기 때문이다. 확인된 문구는 사유 뒤에 그대로 붙여 사람이 볼 수 있게 한다.
     /// </summary>
-    internal static (string Reason, string Calculation)? ScreenOut(ItemScreen s, ProjectInput p)
+    internal static (Applicability Applicability, string Reason) CheckEvidence(
+        Judgment judgment, IReadOnlyList<CitedArticle> citations)
+    {
+        var quote = judgment.Quote?.Trim() ?? "";
+        var found = quote.Length > 0 && CriterionReader.Squeeze(quote).Squeezed.Length >= 6
+                    && citations.Any(c => CriterionReader.ContainsLoosely($"{c.Title}\n{c.Body}", quote));
+        if (judgment.Applicability == Applicability.확인필요)
+            return (Applicability.확인필요, found ? $"{judgment.Reason}\n근거 원문: 「{quote}」" : judgment.Reason);
+        if (!found)
+            return (Applicability.확인필요,
+                $"AI가 '{judgment.Applicability}'로 판정했으나 근거로 든 문구를 현행 원문에서 찾지 못해 판정을 보류합니다. " +
+                $"인용 조문 원문을 직접 확인하세요. (AI 사유: {judgment.Reason})");
+        return (judgment.Applicability, $"{judgment.Reason}\n근거 원문: 「{quote}」");
+    }
+
+    /// <summary>
+    /// **체크리스트 원문 점검** — 모든 항목의 기준 문구가 지금 법제처 원문에서 찾아지는지 본다(검토 없이).
+    /// 법이 바뀌어 문구가 사라졌거나 숫자가 달라졌는지 한눈에 보는 용도다(CLI <c>--check-criteria</c>).
+    /// </summary>
+    public async Task<IReadOnlyList<(ChecklistItem Item, string? Criterion, string? Problem, ScreenValues Values)>>
+        CheckCriteriaAsync(IEnumerable<ChecklistItem> checklist, ProjectInput project, CancellationToken ct = default)
+    {
+        var list = new List<(ChecklistItem, string?, string?, ScreenValues)>();
+        foreach (var item in checklist.Where(i => i.Screen is not null || i.Criteria.Count > 0))
+        {
+            var row = new ReviewRow { Item = item };
+            var v = await ResolveCriteriaAsync(item, project, row, ct);
+            list.Add((item, row.CriterionText, v.Problem, v));
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// 항목의 기준 문구를 현행 원문에서 찾는다: 거르기 숫자(면적·층수·높이), 조건 문구(공공·신축 등), "법적 기준" 발췌.
+    /// 거르기에 쓰는 문구를 못 찾으면 <see cref="ScreenValues.Problem"/>에 사유를 담는다 — 그 항목은 판정하지 않는다.
+    /// "법적 기준" 칸에만 쓰는 문구(<see cref="ChecklistItem.Criteria"/>)를 못 찾으면 칸에 그 사실을 적고 판정은 계속한다.
+    /// </summary>
+    private async Task<ScreenValues> ResolveCriteriaAsync(ChecklistItem item, ProjectInput project, ReviewRow row,
+        CancellationToken ct)
+    {
+        var excerpts = new List<string>();
+        var problems = new List<string>();
+        var v = new ScreenValues();
+
+        async Task<CriterionMatch?> Read(CriterionSource src, bool required)
+        {
+            var lawName = ResolvePlaceholders(src.LawName, project);
+            var lawText = await GetLawCachedAsync(lawName, src.Target, ct, src.LawId);
+            var where = src.Where(lawText?.Name);
+            string? text = null;
+            if (lawText is not null)
+            {
+                if (src.Annex is { Length: > 0 } annexName)
+                {
+                    var no = annexName.Replace("별표", "").Replace(" ", "");
+                    text = (lawText.Annexes ?? Array.Empty<Annex>()).FirstOrDefault(a => a.Number == no && a.Content.Length > 0)?.Content;
+                }
+                else if (src.Article is { Length: > 0 } art && lawText.FindArticle(art) is { } article)
+                    text = $"{article.Title}\n{article.Body}";
+            }
+            var hit = text is null ? null : CriterionReader.Find(text, src.Pattern);
+            if (hit is null)
+            {
+                var what = src.Label.Length > 0 ? src.Label : "기준 문구";
+                var msg = text is null
+                    ? $"{where}을(를) 법제처에서 받지 못해 {what}을 확인하지 못했습니다"
+                    : $"{where} 현행 원문에서 {what}을 찾지 못했습니다 — 법령이 바뀌었을 수 있습니다";
+                if (required) problems.Add(msg);
+                else excerpts.Add($"({msg})");
+                return null;
+            }
+            excerpts.Add($"{hit.Excerpt} ({where})");
+            return hit;
+        }
+
+        if (item.Screen is { } s)
+        {
+            if (s.MinArea is { } a && await Read(a, true) is { } ha)
+            {
+                if (ha.Number is null) problems.Add($"{a.Where()}에서 면적 숫자를 읽지 못했습니다");
+                v = v with { MinArea = ha.Number, AreaExclusive = ha.Exclusive };
+            }
+            if (s.MinFloors is { } f && await Read(f, true) is { } hf)
+            {
+                if (hf.Number is null) problems.Add($"{f.Where()}에서 층수 숫자를 읽지 못했습니다");
+                v = v with { MinFloors = hf.Number };
+            }
+            if (s.MinHeight is { } h && await Read(h, true) is { } hh)
+            {
+                if (hh.Number is null) problems.Add($"{h.Where()}에서 높이 숫자를 읽지 못했습니다");
+                v = v with { MinHeight = hh.Number, HeightExclusive = hh.Exclusive };
+            }
+            foreach (var anchor in s.Anchors) await Read(anchor, true);
+        }
+        foreach (var c in item.Criteria) await Read(c, false);
+
+        // 같은 문구가 더 긴 발췌 안에 이미 들어 있으면 뺀다(조건 문구가 기준 문구 안에 있는 경우 등).
+        var shown = excerpts.Distinct().ToList();
+        static string Body(string e) => e.LastIndexOf(" (", StringComparison.Ordinal) is var i and > 0 ? e[..i] : e;
+        shown = shown.Where(e => !shown.Any(o => o != e && Body(o).Length > Body(e).Length && Body(o).Contains(Body(e)))).ToList();
+        if (shown.Count > 0) row.CriterionText = string.Join("\n", shown);
+        if (problems.Count > 0)
+            v = v with { Problem = string.Join(". ", problems) + ". 현행 원문으로 기준을 다시 확인할 때까지 자동 판정하지 않습니다." };
+        return v;
+    }
+
+    /// <summary>
+    /// 대상 요건 거르기. 요건에 명백히 못 미치면 사유를 돌려주고(→ 해당없음), 판단이 필요하면 null(→ AI).
+    /// 숫자 기준(<paramref name="v"/>)은 현행 원문에서 읽은 값이다 — 코드에 박힌 숫자가 없다.
+    /// 면적: <see cref="ItemScreen.AreaBasis"/>가 "work"면 신축은 연면적·그 밖에는 증가 연면적, "total"이면 공사 뒤 연면적 전체.
+    /// 면적이 늘지 않는 리모델링·용도변경은 신축·증축이 아니다.
+    /// </summary>
+    internal static (string Reason, string Calculation)? ScreenOut(ItemScreen s, ProjectInput p, ScreenValues v)
     {
         var isNew = p.Mode == ProjectMode.신축;
-        var area = isNew ? p.GrossFloorArea : Math.Max(0, p.GrossFloorAreaDelta);
-        var areaLabel = isNew ? "연면적" : "증가 연면적";
+        var workArea = isNew ? p.GrossFloorArea : Math.Max(0, p.GrossFloorAreaDelta);
+        var useTotal = s.AreaBasis == "total";
+        var area = useTotal ? p.GrossFloorArea : workArea;
+        var areaLabel = useTotal || isNew ? "연면적" : "증가 연면적";
+        var noWork = s.NewWorkOnly && !isNew && workArea <= 0;
         var reasons = new List<string>();
+        var calcs = new List<string>();
 
-        if (s.NewWorkOnly && !isNew && area <= 0)
+        if (noWork)
             reasons.Add($"{p.Mode} 공사로 면적 증가가 없어 신축·증축 등 대상 행위가 아닙니다");
         if (s.PublicOnly && !p.IsPublic)
             reasons.Add("민간 건축물입니다(건축주가 국가·지방자치단체·공공기관이 아님) — 공공 건축물만 의무 대상");
-        if (s.MinArea is double min && area < min && !(s.NewWorkOnly && !isNew && area <= 0))
-            reasons.Add($"{areaLabel} {area:#,##0.00}㎡로 기준 {min:#,##0}㎡ 미만");
-        if (reasons.Count == 0) return null;
 
-        var calc = s.MinArea is double m ? $"{areaLabel} {area:#,##0.00} ㎡ {(area < m ? "<" : "≥")} {m:#,##0} ㎡" : "";
-        return (string.Join(". ", reasons) + ". 따라서 해당 없음.", calc);
+        // 숫자 요건 — 프로젝트 값을 알 수 있는 것만 비교한다(모르면 거르지 않는다).
+        var checks = new List<(bool Below, string Reason)>();
+        var specified = 0;
+        if (v.MinArea is double minA)
+        {
+            specified++;
+            if (!noWork)
+            {
+                var below = v.AreaExclusive ? area <= minA : area < minA;
+                calcs.Add($"{areaLabel} {area:#,##0.00} ㎡ {(below ? "<" : "≥")} {minA:#,##0.##} ㎡");
+                checks.Add((below, $"{areaLabel} {area:#,##0.00}㎡로 기준 {minA:#,##0.##}㎡ {(v.AreaExclusive ? "이하" : "미만")}"));
+            }
+        }
+        if (v.MinFloors is double minF)
+        {
+            specified++;
+            if (p.PlannedFloorsAbove > 0)
+            {
+                var below = p.PlannedFloorsAbove < minF;
+                calcs.Add($"지상 {p.PlannedFloorsAbove}층 {(below ? "<" : "≥")} {minF:0}층");
+                checks.Add((below, $"지상 {p.PlannedFloorsAbove}층으로 기준 {minF:0}층 미만"));
+            }
+        }
+        if (v.MinHeight is double minH)
+        {
+            specified++;
+            if (double.TryParse(p.PlannedHeight, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var height) && height > 0)
+            {
+                var below = v.HeightExclusive ? height <= minH : height < minH;
+                calcs.Add($"높이 {height:0.##} m {(below ? (v.HeightExclusive ? "≤" : "<") : (v.HeightExclusive ? ">" : "≥"))} {minH:0.##} m");
+                checks.Add((below, $"높이 {height:0.##}m로 기준 {minH:0.##}m {(v.HeightExclusive ? "이하" : "미만")}"));
+            }
+        }
+
+        var numericOut = s.Combine == "any"
+            ? checks.Count == specified && specified > 0 && checks.All(c => c.Below)   // 하나라도 모르면 "모두 못 미침"을 말할 수 없다
+            : checks.Any(c => c.Below);
+        if (numericOut) reasons.AddRange(checks.Where(c => c.Below).Select(c => c.Reason));
+
+        if (reasons.Count == 0) return null;
+        return (string.Join(". ", reasons) + ". 따라서 해당 없음.", string.Join(" / ", calcs));
     }
 
     /// <summary>정량 항목의 판정과 산정식 채움. 항목 Id로 계산 결과를 매핑한다.</summary>
@@ -232,12 +413,40 @@ public sealed class ReviewEngine
                 break;
 
             case "parking":
-                row.CalculationText = o.Parking.TotalFormula;
-                row.CriterionText ??= $"시설면적 {p.Parking.AreaPerSpace:0.00} ㎡ 당 1대 ({p.Parking.Source})";
+            {
+                row.CalculationText = string.Join("\n", new[]
+                {
+                    o.Parking.TotalFormula,
+                    $"장애인전용: {o.Parking.DisabledFormula}",
+                    $"확장형: {o.Parking.ExpandedFormula}",
+                    $"친환경: {o.Parking.EcoFormula}",
+                });
+                // "법적 기준"은 원문 발췌 — 설치기준(조례 별표)과, 비율을 읽은 시행령·시행규칙·조례 문구.
+                var criteria = new List<string>();
+                if (row.CriterionText is { Length: > 0 } existing) criteria.Add(existing);
+                else criteria.Add($"시설면적 {p.Parking.AreaPerSpace:0.00} ㎡ 당 1대 ({p.Parking.Source})");
+                // 요약 칸에는 비율을 정한 문구 하나씩만, 범위·대상 규모·끝수까지 담은 원문 전부는 상세 검토 인용으로 싣는다.
+                foreach (var (label, ratio) in new (string, ParkingRatio?)[]
+                             { ("장애인전용", p.Parking.Disabled), ("확장형", p.Parking.Expanded), ("친환경", p.Parking.Eco) })
+                {
+                    if (ratio is null) continue;
+                    if (ratio.RatioExcerpt.Length > 0) criteria.Add($"[{label}] {ratio.RatioExcerpt}");
+                    if (ratio.Excerpt.Length > 0 && row.Citations.All(c => c.Title != $"{label} 주차 — 비율·대상 규모·끝수 원문"))
+                        row.Citations.Add(new CitedArticle(ratio.Basis.Split('\n')[0], "-",
+                            $"{label} 주차 — 비율·대상 규모·끝수 원문", ratio.Excerpt.Replace("\n", "\n\n"), ""));
+                }
+                row.CriterionText = string.Join("\n", criteria);
                 row.Applicability = Applicability.적용;
-                row.Reason = $"법정 {o.Parking.TotalSpaces}대 이상" +
-                             (o.Parking.DisabledSpaces is int d ? $", 장애인전용 {d}대 이상." : ".");
+                var parts = new List<string> { $"법정 {o.Parking.TotalSpaces}대 이상" };
+                if (o.Parking.DisabledSpaces is int d) parts.Add($"장애인전용 {d}대 이상");
+                if (o.Parking.ExpandedSpaces is int x) parts.Add($"확장형 {x}대 이상");
+                if (o.Parking.EcoSpaces is int e) parts.Add($"친환경 전용주차구역 {e}대 이상");
+                row.Reason = string.Join(", ", parts) + ".";
+                var open = new[] { p.Parking.Disabled?.Note, p.Parking.Expanded?.Note, p.Parking.Eco?.Note }
+                    .Where(n => !string.IsNullOrEmpty(n)).ToList();
+                if (open.Count > 0) row.Reason += " ※ 원문에서 정하지 못한 부분: " + string.Join(" / ", open);
                 break;
+            }
 
             default:
                 row.Applicability = Applicability.확인필요;
@@ -291,23 +500,40 @@ public sealed class ReviewEngine
             $"{lawName}의 {annexName}를 법제처에서 찾지 못했습니다. 원문을 직접 확인하세요.", lawText.EffectiveDate);
     }
 
-    private async Task<LawText?> GetLawCachedAsync(string lawName, LawTarget target, CancellationToken ct)
+    /// <summary>
+    /// 법령 원문 조회(검토 한 번 안에서는 캐시). 법령ID가 있으면 ID로 현행 원문을 받는다 — 법령 이름이 바뀌어도
+    /// 같은 법령을 따라가고, 검토서에는 법제처가 돌려준 **현행 이름**이 찍힌다.
+    /// </summary>
+    private async Task<LawText?> GetLawCachedAsync(string lawName, LawTarget target, CancellationToken ct,
+        string? lawId = null)
     {
-        if (_lawCache.TryGetValue(lawName, out var cached)) return cached;
+        var cacheKey = lawId is { Length: > 0 } ? $"id:{lawId}" : lawName;
+        if (_lawCache.TryGetValue(cacheKey, out var cached)) return cached;
 
         LawText? text = null;
         try
         {
-            var hits = await _law.SearchAsync(lawName, target, ct);
-            var best = PickBestMatch(hits, lawName);
-            if (best is not null)
-                text = await _law.GetLawTextAsync(best.SerialNo, target, ct);
+            if (lawId is { Length: > 0 } && target == LawTarget.Law)
+            {
+                text = await _law.GetLawTextByIdAsync(lawId, ct);
+                if (text.Name.Length > 0 && NormalizeLawName(text.Name) != NormalizeLawName(lawName))
+                    Report($"법령 이름이 바뀌었습니다: {lawName} → {text.Name} (검토서에는 현행 이름을 씁니다)");
+            }
+            else
+            {
+                var hits = await _law.SearchAsync(lawName, target, ct);
+                var best = PickBestMatch(hits, lawName);
+                if (best is not null)
+                    text = await _law.GetLawTextAsync(best.SerialNo, target, ct);
+                else if (hits.Count > 0)
+                    Report($"'{lawName}'과 이름이 맞는 법령이 없습니다(검색 첫 결과: {hits[0].Name}) — 이름이 바뀌었거나 폐지됐을 수 있습니다.");
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
             Report($"법령 조회 실패: {lawName} — {ex.Message}");
         }
-        _lawCache[lawName] = text;
+        _lawCache[cacheKey] = text;
         return text;
     }
 
@@ -372,15 +598,63 @@ public sealed class ReviewEngine
     /// 건축조례를 **적용 우선순위 순서**(기초 → 광역)로 하나씩 돌려준다.
     /// 조례에 값이 있는 항목은 모두 이 순서로 내려가며 먼저 값을 주는 조례를 쓴다
     /// (법 위계 — 3절 대원칙). 조회에 실패한 지자체는 건너뛴다.
+    /// 조례는 <paramref name="parent"/>(모법 조문)의 법제처 연계로 찾고, 없으면 "○○ 건축 조례" 이름 검색(3-A).
     /// </summary>
-    private async IAsyncEnumerable<LawText> BuildingOrdinancesAsync(
-        ProjectInput project, [EnumeratorCancellation] CancellationToken ct)
+    private async IAsyncEnumerable<LocatedOrdinance> BuildingOrdinancesAsync(
+        ProjectInput project, ParentArticle parent, [EnumeratorCancellation] CancellationToken ct)
     {
         foreach (var authority in Municipality.OrdinanceHierarchy(project.Province, project.City))
         {
-            var ordinance = await GetLawCachedAsync($"{authority} 건축 조례", LawTarget.Ordinance, ct);
-            if (ordinance is not null) yield return ordinance;
+            var located = await LocateCachedAsync(parent, authority, $"{authority} 건축 조례", ct);
+            if (located is not null) yield return located;
         }
+    }
+
+    /// <summary>모법 조문을 받은 지자체 조례 — 연계 → 이름 검색(<paramref name="fallbackName"/>). 검토 한 번 안에서는 캐시.</summary>
+    private async Task<LocatedOrdinance?> LocateCachedAsync(ParentArticle parent, string authority, string fallbackName,
+        CancellationToken ct)
+    {
+        var key = $"{parent.LawId}|{parent.Article}|{authority}|{fallbackName}";
+        if (_locatedCache.TryGetValue(key, out var cached)) return cached;
+        var hint = fallbackName.Length > authority.Length ? fallbackName[authority.Length..].Trim().Split(' ')[0] : null;
+        var located = (await _locator.LocateAsync(parent, authority,
+            c => GetLawCachedAsync(fallbackName, LawTarget.Ordinance, c), hint, ct)).FirstOrDefault();
+        _locatedCache[key] = located;
+        return located;
+    }
+
+    /// <summary>체크리스트 조례 이름의 지자체 — "{시}"는 조례를 제정하는 지자체, "{구}"는 입력 시군구, 아니면 첫 낱말.</summary>
+    internal static string AuthorityOf(string rawName, string resolvedName, ProjectInput p) =>
+        rawName.Contains("{시}") ? Municipality.OrdinanceAuthority(p.Province, p.City)
+        : rawName.Contains("{구}") ? p.City
+        : resolvedName.Split(' ', 2)[0];
+
+    /// <summary>
+    /// 조례에서 인용할 조문을 고른다. 순서: 연계 조문 중 제목이 맞는 것 → 제목이 맞는 것(지금까지) →
+    /// 본문 낱말이 가장 많이 나오는 조문 하나(연계 조문 안에서 먼저) → 연계 조문(제목이 지자체마다 달라 낱말이 안 맞을 때, 3개까지).
+    /// </summary>
+    internal static List<Article> PickOrdinanceArticles(LawText text, IReadOnlyList<Article>? linked,
+        string titleKeyword, string? bodyKeyword)
+    {
+        var links = linked ?? Array.Empty<Article>();
+        var titleHits = titleKeyword.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .SelectMany(k => text.FindArticlesByTitle(k))
+            .DistinctBy(a => a.Number).ToList();
+        var matches = titleHits.Where(a => links.Any(l => l.Number == a.Number)).ToList();
+        if (matches.Count == 0) matches = titleHits;
+        // 본문 검색은 그 낱말이 가장 많이 나오는 조문 하나만 — 정의 조문(서울 제7조)이 잡히고,
+        // 지나가며 언급만 하는 조문(제9조 회의 등)은 빠진다.
+        if (matches.Count == 0 && bodyKeyword is { Length: > 0 } bodyKey)
+            matches = MostMentions(links, bodyKey) ?? MostMentions(text.Articles, bodyKey) ?? new List<Article>();
+        if (matches.Count == 0) matches = links.Take(3).ToList();
+        return matches;
+    }
+
+    private static List<Article>? MostMentions(IEnumerable<Article> articles, string keyword)
+    {
+        var best = articles.Select(a => (Art: a, Hits: CountOf(a.Body, keyword)))
+            .Where(x => x.Hits > 0).OrderByDescending(x => x.Hits).Select(x => x.Art).FirstOrDefault();
+        return best is null ? null : new List<Article> { best };
     }
 
     /// <summary>
@@ -392,9 +666,9 @@ public sealed class ReviewEngine
     /// </summary>
     private async Task EnrichOpenSpaceAsync(ReviewRow row, ProjectInput project, CancellationToken ct)
     {
-        await foreach (var ordinance in BuildingOrdinancesAsync(project, ct))
+        await foreach (var located in BuildingOrdinancesAsync(project, ParentArticles.OpenSpace, ct))
         {
-            var standard = OpenSpaceRatioResolver.Resolve(ordinance);
+            var standard = OpenSpaceRatioResolver.Resolve(located.Text, located.Linked);
             if (standard.Rules.Count == 0 && standard.Note is null) continue;
 
             if (standard.CriterionText(project.PrimaryUse, project.SiteArea) is string criterion)
@@ -418,9 +692,9 @@ public sealed class ReviewEngine
     /// </summary>
     private async Task EnrichSunlightAsync(ReviewRow row, ProjectInput project, CancellationToken ct)
     {
-        await foreach (var ordinance in BuildingOrdinancesAsync(project, ct))
+        await foreach (var located in BuildingOrdinancesAsync(project, ParentArticles.Sunlight, ct))
         {
-            var standard = SunlightHeightResolver.Resolve(ordinance);
+            var standard = SunlightHeightResolver.Resolve(located.Text, located.Linked);
             if (standard.CriterionText() is not string criterion) continue;
 
             Report($"일조 높이제한: {standard.Basis}");
@@ -442,12 +716,14 @@ public sealed class ReviewEngine
     private async Task EnrichSetbackAsync(ReviewRow row, ProjectInput project, CancellationToken ct)
     {
         var ordinances = new List<OrdinanceAnnex>();
-        await foreach (var ordinance in BuildingOrdinancesAsync(project, ct))
+        await foreach (var located in BuildingOrdinancesAsync(project, ParentArticles.Setback, ct))
         {
+            var ordinance = located.Text;
             // 조례 별표는 한 HWP에 [별표 1]…[별표 N]이 모두 들어 있기도 하고 별표마다 파일이 따로이기도 하다.
+            // 건축법 제58조를 받은 조문이 가리키는 별표("…기준은 별표 3과 같다")가 있으면 그것을 읽는다(3-A).
             var lines = new List<string>();
             string? source = null;
-            foreach (var link in await OrdinanceAnnexLinksAsync(ordinance, "공지 기준", ct))
+            foreach (var link in await OrdinanceAnnexLinksAsync(ordinance, "공지 기준", located.ReferencedAnnexes, ct))
             {
                 var text = await _law.DownloadAnnexTextAsync(link, ct);
                 if (text.Count == 0) continue;
@@ -527,10 +803,15 @@ public sealed class ReviewEngine
     /// 자치법규명이 일치하는 것만 고른다.
     /// </summary>
     private async Task<IReadOnlyList<string>> OrdinanceAnnexLinksAsync(
-        LawText ordinance, string titleKeyword, CancellationToken ct)
+        LawText ordinance, string titleKeyword, IReadOnlyList<string> referenced, CancellationToken ct)
     {
         var key = AnnexText.Normalize(titleKeyword);
         var annexes = (ordinance.Annexes ?? Array.Empty<Annex>()).Where(a => a.Link.Length > 0).ToList();
+
+        // 연계 조문이 가리킨 별표가 본문 목록에 있으면 그것만 받는다.
+        var pointed = OrdinanceLocator.ReferencedFirst(annexes, referenced)
+            .Where(a => referenced.Contains(ParkingRatioResolver.AnnexLabel(a).Replace("별표", "").Trim())).ToList();
+        if (pointed.Count > 0) return pointed.Select(a => a.Link).Distinct().ToList();
 
         // 별표 제목이 있으면 필요한 것만 받는다. 제목이 "별표"뿐인 조례(대전)는 전부 받아야 한다
         // — 한 파일에 별표가 모두 들어 있기 때문이다.
@@ -642,16 +923,38 @@ public sealed class ReviewEngine
     }
 
     /// <summary>
-    /// 검색 결과에서 원하는 법령을 고른다. 정확 일치 → 공백 무시 일치 → 첫 결과 순.
-    /// (예: "대전광역시 건축 조례" 검색 시 첫 결과는 "대전광역시 건축기본조례"라 첫 결과 폴백만으로는 위험하다.)
+    /// 검색 결과에서 원하는 법령을 고른다. **이름이 맞는 것만 고른다 — "첫 결과"로 넘어가지 않는다.**
+    ///
+    /// 2026-11-22: 예전에는 일치하는 이름이 없으면 첫 검색 결과를 썼다. 법령 이름이 바뀌면(신에너지 및 재생에너지 …
+    /// → 재생에너지 … 촉진법, 2026-09-18) 다른 법령을 인용할 수 있는 구조라 없앴다. 법령은 법령ID로 조회하므로
+    /// 이름이 바뀌어도 따라간다(<see cref="LawBasis.LawId"/>).
+    ///
+    /// 조례만은 실제 이름이 지자체마다 다르다(예: "서울특별시 주차장 설치 및 관리 조례"). 그래서 조례는
+    /// **같은 지자체(첫 낱말)로 시작하고, 나머지 낱말을 모두 포함하는 "…조례"** 중 가장 짧은 이름을 고른다.
+    /// 다른 지자체 조례나 "…기본조례"처럼 낱말이 붙은 다른 조례는 고르지 않는다(대전광역시 건축 조례 ≠ 건축기본조례).
     /// </summary>
     public static LawSummary? PickBestMatch(IReadOnlyList<LawSummary> hits, string lawName)
     {
-        var normalized = lawName.Replace(" ", "");
-        return hits.FirstOrDefault(h => h.Name == lawName)
-            ?? hits.FirstOrDefault(h => h.Name.Replace(" ", "") == normalized)
-            ?? hits.FirstOrDefault();
+        var key = NormalizeLawName(lawName);
+        var exact = hits.FirstOrDefault(h => h.Name == lawName)
+                    ?? hits.FirstOrDefault(h => NormalizeLawName(h.Name) == key);
+        if (exact is not null || !lawName.EndsWith("조례", StringComparison.Ordinal)) return exact;
+
+        var words = lawName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 2) return null;
+        var authority = words[0];
+        var keywords = words.Skip(1).Where(w => w != "조례").ToArray();
+        return hits
+            .Where(h => h.Name.StartsWith(authority + " ", StringComparison.Ordinal) && h.Name.EndsWith(" 조례", StringComparison.Ordinal))
+            .Where(h => h.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(1)
+                         .Count(w => keywords.Contains(w)) == keywords.Length)   // 낱말 단위로 — "건축기본조례"는 "건축"이 아니다
+            .OrderBy(h => h.Name.Length)
+            .FirstOrDefault();
     }
+
+    /// <summary>공백을 지우고 가운뎃점 변형(ㆍ·・•)을 하나로 맞춘다. 법제처 표기는 "ㆍ"(U+318D)다.</summary>
+    internal static string NormalizeLawName(string name) =>
+        name.Replace(" ", "").Replace('·', 'ㆍ').Replace('・', 'ㆍ').Replace('•', 'ㆍ');
 
     private void Report(string msg) => _progress?.Report(msg);
 }

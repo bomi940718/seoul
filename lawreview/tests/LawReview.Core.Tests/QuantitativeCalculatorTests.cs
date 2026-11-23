@@ -41,7 +41,8 @@ public class QuantitativeCalculatorTests
             MaxFloors = 7,
             Source = "국제과학비즈니스벨트 거점지구단위계획",
         },
-        Parking = new ParkingRule { AreaPerSpace = 200.0, Source = "대전광역시 주차장 조례 제16조" },
+        // 장애인·확장형·친환경 비율은 대전 원문(시행령·시행규칙·조례)에서 읽은 규칙 — 코드에 박힌 비율이 없다.
+        Parking = ParkingRatioFixtures.DaejeonRule(),
     };
 
     [Fact]
@@ -110,18 +111,18 @@ public class QuantitativeCalculatorTests
         Assert.Null(o.Parking.ExpandedSpaces);
         Assert.Null(o.Parking.EcoSpaces);
         Assert.Equal("해당 없음 (주차대수 50대 이상 해당)", o.Parking.ExpandedFormula);
-        Assert.Equal("해당 없음 (주차대수 50대 이상 해당)", o.Parking.EcoFormula);
+        Assert.Equal("해당 없음 (총주차대수 50개 이상 해당)", o.Parking.EcoFormula);   // 시행령 제18조의5 "총주차대수 … 50개 이상"
     }
 
     [Fact]
     public void 장애인전용은_10대_미만이면_해당_없음이고_끝수는_올린다()
     {
-        var small = QuantitativeCalculator.CalculateParking(1600, new ParkingRule());   // 8대
+        var small = QuantitativeCalculator.CalculateParking(1600, ParkingRatioFixtures.DaejeonRule());   // 8대
         Assert.Null(small.DisabledSpaces);
         Assert.Equal("해당 없음 (주차대수 10대 이상 해당)", small.DisabledFormula);
 
         // 40대 x 3% = 1.2 → 끝수는 1대로 본다 → 2대 (편의증진법 시행령 별표 2)
-        var mid = QuantitativeCalculator.CalculateParking(8000, new ParkingRule());
+        var mid = QuantitativeCalculator.CalculateParking(8000, ParkingRatioFixtures.DaejeonRule());
         Assert.Equal(40, mid.TotalSpaces);
         Assert.Equal(2, mid.DisabledSpaces);
     }
@@ -130,7 +131,9 @@ public class QuantitativeCalculatorTests
     public void 법정_연면적_기준_주차는_확장형_친환경까지_산정한다()
     {
         // 법정 열은 법정 연면적(21,105.35)으로 계산 → 105.53 → 106대.
-        // 장애인 106 x 3% = 3.18 → 끝수 올림 4대 / 확장형 30% = 31.8 → 32대 / 친환경 5% = 5.3 → 5대
+        // 장애인 106 x 3% = 3.18 → 끝수 올림 4대 / 확장형 30% = 31.8 → 32대(이상을 채우는 최소 대수)
+        // 친환경: 공장은 환경친화적자동차법 시행령 제18조의5·대전 조례 제4조의2의 대상 용도가 아니다 → 해당 없음
+        // (2026-11-23 이전에는 용도를 보지 않고 5% = 5대로 산정했다)
         // (옛 둔곡 검토서는 확장형·친환경도 3%로 적었으나 법령 기준이 아니다)
         var o = QuantitativeCalculator.Calculate(DungokProject());
         var legal = o.ParkingAtLegalMax;
@@ -138,8 +141,8 @@ public class QuantitativeCalculatorTests
         Assert.Equal(106, legal!.TotalSpaces);
         Assert.Equal(4, legal.DisabledSpaces);
         Assert.Equal(32, legal.ExpandedSpaces);
-        Assert.Equal(5, legal.EcoSpaces);
-        Assert.Contains("5.30", legal.EcoFormula);
+        Assert.Null(legal.EcoSpaces);
+        Assert.Equal("해당 없음 (공장·경비실 — 대상 용도 아님)", legal.EcoFormula);
         // 법정 열의 전체 표기는 "이상"이 붙는다
         Assert.Equal("106 대 이상 (장애인 포함)", legal.TotalDisplay);
     }

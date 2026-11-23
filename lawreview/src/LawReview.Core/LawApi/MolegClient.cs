@@ -23,7 +23,7 @@ public enum LawTarget
 ///          행정규칙 {"AdmRulService":{행정규칙기본정보,조문내용[문자열...],별표.별표단위[]}} — 구조 없는 평문
 ///  · 행정규칙 본문 조회는 MST 대신 ID 파라미터를 쓴다.
 /// </summary>
-public sealed class MolegClient
+public sealed partial class MolegClient
 {
     private const string BaseUrl = "https://www.law.go.kr/DRF";
     private readonly HttpClient _http;
@@ -82,6 +82,19 @@ public sealed class MolegClient
         return ParseLawText(doc.RootElement);
     }
 
+    /// <summary>
+    /// 법령ID(법제처 법령ID, 6자리)로 **현행** 법령 본문을 받는다. 법령ID는 제명이 바뀌어도 그대로다
+    /// (2026-11-22 확인: "신에너지 및 재생에너지 …" → "재생에너지 … 촉진법 시행령"도 ID 003325 그대로).
+    /// </summary>
+    public async Task<LawText> GetLawTextByIdAsync(string lawId, CancellationToken ct = default)
+    {
+        using var doc = await GetJsonAsync(BuildLawIdServiceUri(lawId), ct);
+        return ParseLawText(doc.RootElement);
+    }
+
+    internal Uri BuildLawIdServiceUri(string lawId) =>
+        new($"{BaseUrl}/lawService.do?OC={Uri.EscapeDataString(_oc)}&target=law&type=JSON&ID={Uri.EscapeDataString(lawId)}");
+
     internal static LawText ParseLawText(JsonElement root)
     {
         string lawName = "";
@@ -129,10 +142,15 @@ public sealed class MolegClient
             if (body.TryGetProperty("조문내용", out var flat))
                 articles.AddRange(ParseFlatArticles(FlattenStrings(flat)));
 
-            if (body.TryGetProperty("별표", out var annexSection))
+            // 별표는 보통 "별표":{"별표단위":[…]}로 오지만, 일부 자치법규(서울특별시 주차장 설치 및 관리 조례 등)는
+            // "별표단위"가 본문 바로 아래에 오고 별표 본문(별표내용)까지 텍스트로 들어 있다(2026-11-23 확인).
+            JsonElement annexUnits = default;
+            var hasAnnex = body.TryGetProperty("별표", out var annexSection)
+                ? (annexUnits = annexSection.TryGetProperty("별표단위", out var u) ? u : annexSection).ValueKind != JsonValueKind.Undefined
+                : body.TryGetProperty("별표단위", out annexUnits);
+            if (hasAnnex)
             {
-                var units = annexSection.TryGetProperty("별표단위", out var u) ? u : annexSection;
-                foreach (var b in EnumerateArrayOrSingle(units))
+                foreach (var b in EnumerateArrayOrSingle(annexUnits))
                 {
                     var title = GetString(b, "별표제목") ?? GetString(b, "별표명") ?? "";
                     if (title.StartsWith("삭제")) continue;
@@ -186,10 +204,10 @@ public sealed class MolegClient
     /// <summary>자치법규 조문. 조문번호가 6자리("000400" = 제4조, "001202" = 제12조의2)의 문자열(배열)로 온다.</summary>
     internal static Article ParseOrdinanceArticle(JsonElement jo)
     {
-        var raw = jo.TryGetProperty("조문번호", out var noEl)
-            ? EnumerateArrayOrSingle(noEl).Select(e => e.ValueKind == JsonValueKind.String ? e.GetString() : null)
-                .FirstOrDefault(s => !string.IsNullOrEmpty(s)) ?? ""
-            : "";
+        var raw = !jo.TryGetProperty("조문번호", out var noEl) ? ""
+            : noEl.ValueKind == JsonValueKind.String ? noEl.GetString() ?? ""
+            : EnumerateArrayOrSingle(noEl).Select(e => e.ValueKind == JsonValueKind.String ? e.GetString() : null)
+                .FirstOrDefault(s => !string.IsNullOrEmpty(s)) ?? "";
         var no = raw.Length == 6 && raw.All(char.IsDigit)
             ? FormatBranchedNumber(raw[..4], raw[4..])
             : raw.TrimStart('0');
@@ -298,7 +316,14 @@ public sealed class MolegClient
         if (string.IsNullOrWhiteSpace(link)) return Array.Empty<string>();
         try
         {
-            var bytes = await _http.GetByteArrayAsync(link, ct);
+            // 호출부 HttpClient에 UA가 없어도(CLI·테스트 등) 받을 수 있게 요청마다 붙인다(2026-11-23 — CLI에서 별표를 하나도 못 읽던 원인).
+            // 일반 브라우저 문자열만 쓴다(사용자·프로젝트 정보를 외부로 보내지 않는다).
+            using var req = new HttpRequestMessage(HttpMethod.Get, link);
+            if (_http.DefaultRequestHeaders.UserAgent.Count == 0)
+                req.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return Array.Empty<string>();
+            var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
             return HwpTextExtractor.LooksLikeHwp(bytes) ? HwpTextExtractor.ExtractLines(bytes) : Array.Empty<string>();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException

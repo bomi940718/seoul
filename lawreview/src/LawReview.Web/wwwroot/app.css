@@ -14,7 +14,7 @@ body{font-family:var(--font);font-size:13px;color:var(--ink);background:var(--bg
 
 /* ── 상단 ── */
 .topbar{display:flex;align-items:center;gap:12px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
-.brand{font-weight:700;font-size:14px;letter-spacing:-.3px}
+.brand{font-weight:700;font-size:14px;letter-spacing:-.3px;white-space:nowrap}
 .spacer{flex:1}
 .modes{display:flex;gap:2px;background:#eceff3;padding:2px;border-radius:8px}
 .mode{border:0;background:transparent;padding:6px 14px;border-radius:6px;cursor:pointer;font-family:inherit;font-size:13px;color:var(--muted)}
@@ -242,3 +242,14 @@ body[data-mode="신축"] .col-delta{display:none}
 .doc-actions{display:flex;gap:6px;flex-wrap:wrap}
 .doc-actions label.btn{cursor:pointer}
 .doc-status{font-size:12px;line-height:1.5}
+
+/* ── 입구 (전체 틀) ── */
+.home-link{white-space:nowrap;flex:none;font-size:12px;color:var(--muted);text-decoration:none;padding:4px 8px;border:1px solid var(--line-soft);border-radius:6px}
+.home-link:hover{color:var(--accent);border-color:var(--accent)}
+.tab-soon{color:#a3a9b3}
+.tab-soon::after{content:" · 준비 중";font-size:11px}
+
+/* 용도 분류 한 줄 (건축법 시행령 별표 1, 3-B) */
+.use-hint{font-size:12px;color:#374151;margin-top:3px;padding:3px 6px;background:#f2f6fd;border-radius:4px;line-height:1.5}
+.use-hint.warn{background:#fff4d6;color:#6b4500}
+.use-hint .muted{color:#6b7280}

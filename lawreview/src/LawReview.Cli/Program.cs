@@ -12,16 +12,236 @@ using Microsoft.Extensions.Hosting;
 // --web [포트]: 화면(HTML)을 로컬 호스트로 띄운다. WebView2 없이 브라우저로 화면을 확인할 때 쓴다.
 //   dotnet run --project src/LawReview.Cli -- --web 5099   → http://127.0.0.1:5099
 //   화면 파일은 저장소의 wwwroot에서 직접 읽는다 — 고치고 새로고침하면 바로 보인다(빌드 불필요).
+//   --public을 붙이면 공개 모드(건축주·중개사 입구만, 건축사 화면·설정·키 API 없음)로 띄운다.
 if (args.Length >= 1 && args[0] == "--web")
 {
     var webPort = args.Length >= 2 && int.TryParse(args[1], out var p) ? p : 5099;
+    var publicMode = args.Contains("--public");
     var wwwroot = FindRepoDir(Path.Combine("src", "LawReview.Web", "wwwroot"));
-    var (webApp, webUrl) = await LawReview.Web.WebHostRunner.StartAsync(fixedPort: webPort, wwwrootPath: wwwroot);
-    Console.WriteLine($"화면 호스트 실행 중: {webUrl}   (Ctrl+C로 종료)");
+    var (webApp, webUrl) = await LawReview.Web.WebHostRunner.StartAsync(fixedPort: webPort, wwwrootPath: wwwroot,
+        publicMode: publicMode);
+    Console.WriteLine($"화면 호스트 실행 중{(publicMode ? " (공개 모드)" : "")}: {webUrl}   (Ctrl+C로 종료)");
     Console.WriteLine(wwwroot is null
         ? "화면 파일: 어셈블리 내장본 (저장소 wwwroot를 못 찾음 — 고쳐도 다시 빌드해야 반영됨)"
         : $"화면 파일: {wwwroot}");
     await webApp.WaitForShutdownAsync();
+    return 0;
+}
+
+// --check-criteria <OC키>: 체크리스트의 기준 문구가 지금 법제처 원문에서 찾아지는지 점검한다(검토·AI 없이).
+//   법이 바뀌어 문구가 사라졌거나 숫자가 달라졌는지 본다. 못 찾은 항목이 있으면 종료 코드 2.
+if (args.Length >= 2 && args[0] == "--check-criteria")
+{
+    using var ccHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+    var ccEngine = new ReviewEngine(new MolegClient(ccHttp, args[1]), new OfflineJudgmentProvider(),
+        new Progress<string>(m => { if (m.Contains("이름") || m.Contains("실패")) Console.WriteLine($"  [알림] {m}"); }));
+    var ccList = ChecklistLoader.Load(FindRepoDir(Path.Combine("src", "LawReview.Core", "checklists"))! + "/standard.json");
+    var ccResults = await ccEngine.CheckCriteriaAsync(ccList, new ProjectInput { City = "서울특별시", Province = "서울특별시" });
+    var bad = 0;
+    foreach (var (item, criterion, problem, v) in ccResults)
+    {
+        Console.WriteLine($"■ {item.Title} ({item.Id})");
+        if (criterion is not null) foreach (var line in criterion.Split('\n')) Console.WriteLine($"    {line}");
+        var nums = string.Join(", ", new[] { v.MinArea is double a ? $"면적 {a:0.##}{(v.AreaExclusive ? " 초과" : "")}" : null,
+            v.MinFloors is double f ? $"층수 {f:0}" : null,
+            v.MinHeight is double h ? $"높이 {h:0.##}{(v.HeightExclusive ? " 초과" : " 이상")}" : null }.Where(s => s is not null));
+        if (nums.Length > 0) Console.WriteLine($"    → 읽은 기준값: {nums}");
+        if (problem is not null) { bad++; Console.WriteLine($"    ✗ {problem}"); }
+    }
+    // 주차 비율의 법령 부분(시행령·시행규칙 문구)도 함께 점검한다 — 조례 부분은 지자체마다 달라 --check-parking으로 본다.
+    var pr = await ParkingRatioResolver.ResolveAsync(new MolegClient(ccHttp, args[1]), "", "");
+    var statute = new (string What, bool Ok)[]
+    {
+        ("장애인전용 범위·대상 규모 (주차장법 시행령 별표 1 비고)", pr.Disabled.FloorRatio is not null && pr.Disabled.MinTotal is not null),
+        ("장애인전용 끝수 (편의증진법 시행령 별표 2)", pr.Disabled.Rounding == "ceil"),
+        ("확장형 대상 규모 (주차장법 시행규칙 제11조)", pr.Expanded.MinTotal is not null),
+        ("확장형 비율 (주차장법 시행규칙 제6조)", pr.Expanded.Ratio is not null),
+        ("친환경 대상 규모·용도 (환경친화적자동차법 시행령 제18조의5)", pr.Eco.MinTotal is not null && pr.Eco.TargetUses.Count > 0),
+        ("친환경 비율 하한·기축시설·끝수 (같은 시행령 제18조의6)", pr.Eco.FloorRatio is not null && pr.Eco.ExistingFloorRatio is not null
+                                                           && pr.Eco.ExistingCutoff is not null && pr.Eco.Rounding == "round"),
+    };
+    Console.WriteLine("\n■ 주차 비율 — 법령 문구");
+    foreach (var (what, ok) in statute) Console.WriteLine($"    {(ok ? "✓" : "✗")} {what}");
+    bad += statute.Count(s => !s.Ok);
+    Console.WriteLine(bad == 0 ? $"\n모든 항목({ccResults.Count}개)과 주차 비율 법령 문구를 현행 원문에서 찾았습니다." : $"\n못 찾은 항목 {bad}개.");
+    return bad == 0 ? 0 : 2;
+}
+
+// --checklist-audit <이전 standard.json> <출력.md>: 이전 체크리스트와 지금 체크리스트를 항목별로 나란히 적은 점검표를 만든다.
+if (args.Length >= 3 && args[0] == "--checklist-audit")
+{
+    var current = FindRepoDir(Path.Combine("src", "LawReview.Core", "checklists"))! + "/standard.json";
+    File.WriteAllText(args[2], ChecklistAudit.Build(File.ReadAllText(args[1]), File.ReadAllText(current), args[1]),
+        new System.Text.UTF8Encoding(false));
+    Console.WriteLine($"점검표 저장: {args[2]}");
+    return 0;
+}
+
+// --annex-table <파일> <용도>: 별표 원문(텍스트 파일)의 상자 표에서 용도 행을 칸별로 풀어 쓴 결과를 보여 준다(점검용).
+if (args.Length >= 3 && args[0] == "--annex-table")
+{
+    Console.WriteLine(AnnexText.ExcerptForUse(File.ReadAllText(args[1]), args[2]));
+    return 0;
+}
+
+// --dump-parking-ordinance <OC키> <지자체> <낱말>: 주차장 조례 본문·별표(HWP)에서 낱말이 든 곳을 보여 준다(점검용).
+if (args.Length >= 4 && args[0] == "--dump-parking-ordinance")
+{
+    using var dHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+    var o = await ParkingRatioResolver.FindParkingOrdinanceAsync(new MolegClient(dHttp, args[1]), args[2]);
+    if (o is null) { Console.WriteLine("조례를 찾지 못했습니다."); return 2; }
+    Console.WriteLine($"## {o.Name} — 조문 {o.Text?.Articles.Count ?? 0}개, 별표 줄 {o.AnnexLines.Count}개");
+    foreach (var an in o.Text?.Annexes ?? Array.Empty<Annex>())
+    {
+        var head = "";
+        try
+        {
+            using var dreq = new HttpRequestMessage(HttpMethod.Get, an.Link); dreq.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64)"); var bytes = await (await dHttp.SendAsync(dreq)).Content.ReadAsByteArrayAsync();
+            head = $"{bytes.Length}B, 앞 8바이트 {Convert.ToHexString(bytes.AsSpan(0, Math.Min(8, bytes.Length)))}, HWP={LawReview.Core.LawApi.HwpTextExtractor.LooksLikeHwp(bytes)}";
+        }
+        catch (Exception ex) { head = $"받기 실패: {ex.Message}"; }
+        Console.WriteLine($"  별표 {an.Number} [{an.Kind}] {an.Title} | {an.Link} | {head}");
+    }
+    foreach (var a in o.Text?.Articles ?? Array.Empty<Article>())
+        if ($"{a.Title}{a.Body}".Contains(args[3])) Console.WriteLine($"[제{a.Number}조 {a.Title}] {a.Body}\n");
+    for (var i = 0; i < o.AnnexLines.Count; i++)
+        if (o.AnnexLines[i].Contains(args[3]))
+            Console.WriteLine($"[별표 {i}] " + string.Join(" ⏎ ", o.AnnexLines.Skip(Math.Max(0, i - 2)).Take(6)));
+    return 0;
+}
+
+// --check-parking <OC키> [광역 기초]: 주차 비율(장애인전용·확장형·친환경)을 지자체별로 현행 원문에서 읽어 보여 준다.
+//   지자체를 안 주면 대전광역시 유성구 · 서울특별시 마포구 · 경기도 수원시를 본다.
+if (args.Length >= 2 && args[0] == "--check-parking")
+{
+    using var cpHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+    var cpMoleg = new MolegClient(cpHttp, args[1]);
+    var places = args.Length >= 4 ? new[] { (args[2], args[3]) }
+        : new[] { ("대전광역시", "유성구"), ("서울특별시", "마포구"), ("경기도", "수원시") };
+    foreach (var (prov, city) in places)
+    {
+        Console.WriteLine($"\n══ {prov} {city} ══");
+        var r = await ParkingRatioResolver.ResolveAsync(cpMoleg, prov, city);
+        foreach (var (label, x) in new (string, ParkingRatio)[] { ("장애인전용", r.Disabled), ("확장형", r.Expanded), ("친환경", r.Eco) })
+        {
+            Console.WriteLine($"■ {label}: 비율 {Pct(x.Ratio)} (법령 하한 {Pct(x.FloorRatio)}) · 대상 {x.MinTotal?.ToString() ?? "?"} 이상 · 끝수 {(x.Rounding.Length > 0 ? x.Rounding : "?")}");
+            if (x is EcoParkingRatio e)
+                Console.WriteLine($"    기축시설({e.ExistingCutoff ?? "?"} 전 허가): {Pct(e.ExistingRatio)} (하한 {Pct(e.ExistingFloorRatio)}) · 대상 용도 {e.TargetUses.Count}개 ({e.TargetBasis}): {string.Join(", ", e.TargetUses)}");
+            foreach (var line in x.Basis.Split('\n')) Console.WriteLine($"    근거: {line}");
+            foreach (var line in x.Excerpt.Split('\n')) Console.WriteLine($"    원문: {line}");
+            if (x.Note is not null) Console.WriteLine($"    ※ {x.Note}");
+        }
+        Console.WriteLine($"  읽은 법령: {string.Join(", ", r.ReadLaws.Select(l => $"{l.Name}({l.EffectiveDate})"))}");
+    }
+    return 0;
+
+    static string Pct(double? v) => v is double d ? $"{d * 100:0.##}%" : "?";
+}
+
+// --check-locator <OC키> <출력.html> [광역 기초 ...]: 조례 위치 찾기 점검표(3-A) — 지자체마다 항목별로
+//   예전 방식(조례 이름 짐작 + 조문 제목)과 새 방식(법제처 연계: 모법 조문 → 조례 조문)의 결과를 나란히 적는다.
+//   지자체를 안 주면 특별·광역시 8곳 + 도의 시 12곳 + 군 5곳을 본다.
+if (args.Length >= 3 && args[0] == "--check-locator")
+{
+    using var clHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+    var clMoleg = new MolegClient(clHttp, args[1]);
+    var clPlaces = args.Length >= 5
+        ? args.Skip(3).Chunk(2).Where(c => c.Length == 2).Select(c => (c[0], c[1])).ToArray()
+        : new[]
+        {
+            ("서울특별시", "마포구"), ("부산광역시", "해운대구"), ("대구광역시", "수성구"), ("인천광역시", "연수구"),
+            ("광주광역시", "북구"), ("대전광역시", "유성구"), ("울산광역시", "남구"), ("세종특별자치시", "세종특별자치시"),
+            ("경기도", "수원시"), ("경기도", "성남시 분당구"), ("경기도", "안양시"), ("경기도", "화성시"),
+            ("강원특별자치도", "속초시"), ("충청북도", "청주시"), ("충청남도", "천안시"), ("전북특별자치도", "전주시"),
+            ("전라남도", "순천시"), ("경상북도", "포항시"), ("경상남도", "창원시"), ("제주특별자치도", "제주시"),
+            ("경기도", "가평군"), ("경기도", "양평군"), ("충청북도", "음성군"), ("강원특별자치도", "홍천군"), ("경상남도", "함양군"),
+        };
+    var clRows = new List<OrdinanceLocatorAudit.Row>();
+    var clWatch = System.Diagnostics.Stopwatch.StartNew();
+    foreach (var (prov, city) in clPlaces)
+    {
+        var row = await OrdinanceLocatorAudit.RunAsync(clMoleg, prov, city);
+        clRows.Add(row);
+        Console.WriteLine($"{row.Place} ({row.Authority}) {clWatch.Elapsed.TotalSeconds:0}초: " +
+                          string.Join(" ", OrdinanceLocatorAudit.Items.Select(i => $"{i}{row.Cells[i].Mark}")));
+    }
+    File.WriteAllText(args[2], OrdinanceLocatorAudit.ToHtml(clRows, DateTime.Now), new System.Text.UTF8Encoding(false));
+    Console.WriteLine($"점검표 저장: {args[2]}");
+    return 0;
+}
+
+// --uses <OC키> [업종 면적 ...]: 건축법 시행령 [별표 1] 용도 목록(현행 원문)을 읽어 보여 주고, 업종·면적을 주면 분류한다(3-B 점검용).
+//   예) --uses OC 휴게음식점 350 사무소 100 학원 600
+if (args.Length >= 2 && args[0] == "--uses")
+{
+    using var uHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+    var decree = await new MolegClient(uHttp, args[1]).GetLawTextByIdAsync(UseCatalog.DecreeId);
+    var catalog = UseCatalog.FromDecree(decree);
+    if (catalog is null) { Console.WriteLine("별표 1 본문을 받지 못했습니다."); return 2; }
+    Console.WriteLine($"{catalog.Source} (시행 {catalog.EffectiveDate}) — 호 {catalog.Classes.Count}개, 목 {catalog.Items.Count()}개, 모두 합산: {string.Join(",", catalog.AlwaysSummed)}");
+    if (args.Length == 2)
+        foreach (var c in catalog.Classes)
+        {
+            Console.WriteLine($"■ 제{c.No}호 {c.Name}");
+            foreach (var i in c.Items)
+                Console.WriteLine($"   {(i.Mark.Length > 0 ? i.Mark : "-")}. {(i.Text.Length > 70 ? i.Text[..70] + "…" : i.Text)}" +
+                                  (i.Limit is { } l ? $"  ⟨{l.Value:#,##0}㎡ {l.Relation}{(l.AppliesTo is null ? "" : $" · {l.AppliesTo}에만")}{(l.MoreConditions ? " · 다른 요건" : "")}⟩" : ""));
+        }
+    for (var ui = 2; ui + 1 < args.Length; ui += 2)
+    {
+        var d = catalog.Resolve(args[ui], double.TryParse(args[ui + 1], out var ua) ? ua : null);
+        Console.WriteLine($"\n▶ {args[ui]} {args[ui + 1]}㎡ → [{d.Status}] {d.Result?.Label ?? "-"}\n   {d.Message}");
+        foreach (var n in d.Notes) Console.WriteLine($"   ※ {n}");
+        foreach (var c in d.Candidates) Console.WriteLine($"   · 후보 {c.Label}: {(c.Text.Length > 60 ? c.Text[..60] + "…" : c.Text)}");
+    }
+    return 0;
+}
+
+// --dump-annex <OC키> <법령ID:조문> <지자체> <낱말>: 연계로 찾은 조례의 별표 파일을 모두 받아 낱말이 든 줄과 별표 머리글을 보여 준다(점검용).
+if (args.Length >= 5 && args[0] == "--dump-annex")
+{
+    using var daHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+    var daMoleg = new MolegClient(daHttp, args[1]);
+    var daParent = ParentArticles.Parse(args[2]);
+    var daFound = daParent is null ? null : (await new OrdinanceLocator(daMoleg).LocateAsync(daParent, args[3])).FirstOrDefault();
+    if (daFound is null) { Console.WriteLine("조례를 찾지 못했습니다."); return 2; }
+    Console.WriteLine($"## {daFound.Text.Name}");
+    foreach (var an in daFound.Text.Annexes ?? Array.Empty<Annex>())
+    {
+        var lines = an.Content.Length > 0 ? an.Content.Split('\n') : (await daMoleg.DownloadAnnexTextAsync(an.Link)).ToArray();
+        Console.WriteLine($"\n[{an.Number}] {an.Title} — {lines.Length}줄");
+        for (var i = 0; i < lines.Length; i++)
+            if (lines[i].Contains("별표") && lines[i].Length < 60 || lines[i].Replace(" ", "").Contains(args[4].Replace(" ", "")))
+                Console.WriteLine($"  {i,5}: {lines[i]}");
+    }
+    return 0;
+}
+
+// --dump-linked <OC키> <법령ID:조문> <지자체> [글자수]: 모법 조문을 받은 그 지자체 조례 조문(법제처 연계)의 본문을 보여 준다(점검용).
+//   예) --dump-linked OC 009419:84 울산광역시
+if (args.Length >= 4 && args[0] == "--dump-linked")
+{
+    using var dlHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+    var dlParent = ParentArticles.Parse(args[2]);
+    if (dlParent is null) { Console.WriteLine("모법 조문은 \"법령ID:조문\" 형식입니다 (예: 009419:84)."); return 2; }
+    var dlMax = args.Length >= 5 && int.TryParse(args[4], out var mx) ? mx : 1500;
+    var dlFound = await new OrdinanceLocator(new MolegClient(dlHttp, args[1])).LocateAsync(dlParent, args[3]);
+    if (dlFound.Count == 0) Console.WriteLine("연계된 조례가 없습니다.");
+    foreach (var o in dlFound)
+    {
+        Console.WriteLine($"## {o.Trail}\n   별표 {o.Text.Annexes?.Count ?? 0}개: {string.Join(" / ", (o.Text.Annexes ?? Array.Empty<Annex>()).Select(x => $"{x.Number} {x.Title}"))}");
+        foreach (var a in o.Linked)
+            Console.WriteLine($"\n[제{a.Number}조 {a.Title}]\n{(a.Body.Length > dlMax ? a.Body[..dlMax] + " …" : a.Body)}");
+        // 연계 조문이 가리키는 별표도 받아 앞부분을 보여 준다("…별표 24에 따른다").
+        foreach (var annex in OrdinanceLocator.ReferencedFirst(o.Text.Annexes ?? Array.Empty<Annex>(), o.ReferencedAnnexes)
+                     .Where(x => o.ReferencedAnnexes.Contains(ParkingRatioResolver.AnnexLabel(x).Replace("별표", "").Trim())))
+        {
+            var lines = annex.Content.Length > 0 ? annex.Content.Split('\n')
+                : (await new MolegClient(dlHttp, args[1]).DownloadAnnexTextAsync(annex.Link)).ToArray();
+            Console.WriteLine($"\n[{ParkingRatioResolver.AnnexLabel(annex)}] {annex.Title} — {lines.Length}줄");
+            foreach (var line in lines.Take(dlMax / 20)) Console.WriteLine($"  {line}");
+        }
+    }
     return 0;
 }
 
@@ -152,6 +372,9 @@ foreach (var row in result.Rows)
     var mark = bad.Count == 0 ? "○" : "×";
     Console.WriteLine($"  {mark} [{row.Applicability}] {row.Item.Title} — 인용 {row.Citations.Count}건" +
                       (bad.Count > 0 ? $" (실패 {bad.Count})" : ""));
+    // 확인필요는 사유까지 보여 준다 — "확인필요 남발" 여부를 바로 보기 위해.
+    if (row.Applicability == Applicability.확인필요 && row.Reason is { Length: > 0 } why)
+        Console.WriteLine($"      → {why.Replace('\n', ' ')}");
     foreach (var c in bad)
     {
         Console.WriteLine($"      ! {c.LawName} {c.ArticleNo}: {c.Body.Split('\n')[0]}");

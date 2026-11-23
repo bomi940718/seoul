@@ -200,6 +200,7 @@ function bindHeadFields() {
       if (f === "projectName") stampProject();
     });
     el.addEventListener("blur", recalc);
+    if (f === "primaryUse") el.addEventListener("blur", showUseHint);
 
     // 대지위치는 주소만 넣으면 조회된다 — Enter 또는 다른 칸으로 옮길 때.
     if (f === "siteAddress") {
@@ -209,6 +210,39 @@ function bindHeadFields() {
       el.addEventListener("blur", () => lookupAddress({ auto: true }));
     }
   });
+}
+
+// ── 용도 분류 (건축법 시행령 별표 1, 3-B) ─────────────────────────
+// 주용도 칸 아래 한 줄로 원문의 호·목을 보여 준다. 분류는 서버가 현행 원문으로 한다(/api/uses).
+// 면적 기준이 있는 목이면, 층별 표에서 같은 용도로 적은 층의 면적 합으로 본다.
+async function showUseHint() {
+  const box = $("#useHint");
+  if (!box) return;
+  const q = (state.project.primaryUse || "").trim();
+  if (q.length < 2) { box.hidden = true; return; }
+  const key = q.replace(/\s/g, "");
+  const same = (state.floors || []).filter((f) => (f.use || "").replace(/\s/g, "").includes(key));
+  const area = r2(same.reduce((s, f) => s + num(f.excl) + num(f.common), 0)) || null;
+  try {
+    const p = new URLSearchParams({ q });
+    if (area) p.set("area", area);
+    const d = await (await fetch(`/api/uses?${p}`)).json();
+    if (!d.ok) { box.hidden = true; return; }
+    const ex = d.exact || [];
+    let html;
+    if (ex.length && ex.every((i) => i.classNo === ex[0].classNo) && ex[0].className.replace(/\s/g, "") === key)
+      html = `별표 1 제${ex[0].classNo}호 ${esc(ex[0].className)} (세부 목 ${ex.length}개 — 업종을 괄호로 적으면 목까지 봅니다)`;
+    else if (d.decision?.result)
+      html = `${d.decision.switched ? "⚠ " : ""}별표 1: <b>${esc(d.decision.result.label)}</b> — ${esc(d.decision.message)}`
+        + (d.decision.notes || []).map((n) => `<br>※ ${esc(n)}`).join("");
+    else if (d.decision)
+      html = `별표 1: ${esc(d.decision.message)}`
+        + (d.decision.candidates || []).slice(0, 6).map((c) => `<br>· ${esc(c.label)}`).join("");
+    else { box.hidden = true; return; }
+    box.innerHTML = html + (area ? ` <span class="muted">(층별 표의 같은 용도 ${fmt(area)}㎡ 기준)</span>` : "");
+    box.className = `use-hint${d.decision?.switched ? " warn" : ""}`;
+    box.hidden = false;
+  } catch { box.hidden = true; }
 }
 
 // ── 면적표 ───────────────────────────────────────────────────
@@ -444,6 +478,8 @@ async function doRecalc() {
     mode: state.mode,
     plannedBuildingArea: buildingAreaInput(),
     existingBuildingArea: num(state.values.buildingArea?.before),
+    existingPermitDate: existingPermitDate(),
+    existingApprovalDate: existingApprovalDate(),
     zoning: {
       maxCoverageRatio: num(state.values.coverage?.legal) || null,
       maxFloorAreaRatio: num(state.values.floorRatio?.legal) || null,
@@ -452,7 +488,7 @@ async function doRecalc() {
     },
     parking: {
       areaPerSpace: num(state.values.parkingOut?.legal) || 200,
-      ecoRatio: ecoRatio(),
+      ...parkingRatios(),
       parkingType: state.values.parkingType?.[planSlot()] || "",
       source: state.values.parkingType?.basis || "",
     },
@@ -483,26 +519,46 @@ async function doRecalc() {
   } catch { /* 입력 중 부분 오류는 무시 */ }
 }
 
-/// 친환경 전용주차구역 비율: 환경친화적자동차법 시행령 제18조의6 — 5% 이상,
-/// 2022.1.28. 전에 건축허가를 받은 기축시설은 2% 이상 (시·도 조례로 상향 가능).
-function ecoRatio() {
-  if (state.mode === "신축") return 0.05;
-  const b = state.docs?.register?.buildings?.find((x) => !x.isAnnex) || state.docs?.register?.buildings?.[0];
-  const permit = b?.permitDate || b?.approvalDate || "";
-  return permit && permit < "2022-01-28" ? 0.02 : 0.05;
+/// 장애인전용·확장형·친환경 비율 — 자동조회 때 서버가 **현행 원문**(주차장법 시행령·시행규칙, 환경친화적자동차법
+/// 시행령, 편의증진법 시행령, 주차장 조례·시·도 환경친화적 자동차 조례)에서 읽어 온 것을 그대로 돌려보낸다.
+/// 화면은 비율 숫자를 갖지 않는다(2026-11-23 이전에는 5%·2%·기준일 2022-01-28이 여기 박혀 있었다).
+/// 아직 읽지 않았으면 비워 보내고, 검토를 돌리면 엔진이 직접 읽는다.
+function parkingRatios() {
+  const R = state.project.parkingRatios || {};
+  return { disabled: R.disabled || null, expanded: R.expanded || null, eco: R.eco || null, readLaws: R.readLaws || [] };
 }
 
-/// 주차 행 근거 법규 — 법제처 원문으로 확인한 조항(2026-11-16). 사람이 고친 근거는 덮지 않는다.
-const PARKING_BASIS = {
-  parkingDis: "장애인ㆍ노인ㆍ임산부 등의 편의증진 보장에 관한 법률 시행령 [별표 2]",
-  parkingExt: "주차장법 시행규칙 제11조제4항",
-  parkingEco: "환경친화적 자동차의 개발 및 보급 촉진에 관한 법률 시행령 제18조의6",
-};
+/// 기존 건축물의 건축허가일(대장). 친환경 기축시설 여부는 서버가 원문의 기준일과 비교한다.
+/// 사용승인일을 허가일 자리에 넣지 않는다. 사용승인일은 따로 보내고, 서버는 허가일이 비었을 때
+/// "사용승인일이 기준일 전 → 허가도 그 전"인 경우만 쓴다(기준일 이후면 정하지 않는다).
+function existingPermitDate() {
+  return mainRegisterBuilding()?.permitDate || null;
+}
+
+function existingApprovalDate() {
+  return mainRegisterBuilding()?.approvalDate || null;
+}
+
+function mainRegisterBuilding() {
+  if (state.mode === "신축") return null;
+  return state.docs?.register?.buildings?.find((x) => !x.isAnnex) || state.docs?.register?.buildings?.[0] || null;
+}
+
+/// 주차 행 근거 법규 — 서버가 비율을 읽은 조문 표기(현행 법령명). 사람이 고친 근거는 덮지 않는다.
+/// 예전에 화면에 박혀 있던 근거 문구도 자동값으로 보고 새 근거로 바꾼다.
+const OLD_PARKING_BASIS = [
+  "장애인ㆍ노인ㆍ임산부 등의 편의증진 보장에 관한 법률 시행령 [별표 2]",
+  "주차장법 시행규칙 제11조제4항",
+  "환경친화적 자동차의 개발 및 보급 촉진에 관한 법률 시행령 제18조의6",
+];
 function applyParkingBasis() {
   const prev = state.project.autoParkingBasis || {};
-  // 11-16 첫 배포의 긴 자동 근거(조건까지 적은 것)도 자동값으로 보고 바꾼다
-  const isOldAuto = (v) => v.includes("(부설주차장 10대 이상") || v.includes("(50대 이상");
-  for (const [k, v] of Object.entries(PARKING_BASIS)) {
+  const R = state.project.parkingRatios || {};
+  const auto = { parkingDis: R.disabled?.basis || "", parkingExt: R.expanded?.basis || "", parkingEco: R.eco?.basis || "" };
+  // 11-16 첫 배포의 긴 자동 근거(조건까지 적은 것)와 11-16~11-22의 고정 근거도 자동값으로 본다
+  const isOldAuto = (v) => v.includes("(부설주차장 10대 이상") || v.includes("(50대 이상") || OLD_PARKING_BASIS.includes(v);
+  for (const [k, v] of Object.entries(auto)) {
+    if (!v) continue;   // 아직 원문에서 읽지 않았다 — 칸은 그대로 둔다
     const cur = String(state.values[k]?.basis || "").trim();
     if (!cur || cur === prev[k] || isOldAuto(cur)) setCell(k, "basis", v);
   }
@@ -510,7 +566,7 @@ function applyParkingBasis() {
   const out = String(state.values.parkingOut?.basis || "").trim();
   const all = String(state.values.parkingAll?.basis || "").trim();
   if (out && (!all || all === prev.parkingAll)) setCell("parkingAll", "basis", out);
-  state.project.autoParkingBasis = { ...PARKING_BASIS, parkingAll: out };
+  state.project.autoParkingBasis = { ...auto, parkingAll: out };
 }
 
 // 건축면적은 사용자가 직접 넣는 값(설계 결과물).
@@ -638,6 +694,13 @@ function applyLookup(d, inputAddress) {
   } else if (state.project.primaryUse) {
     parkNote = " / 주차 기준을 찾지 못했습니다 — 직접 입력하세요";
   }
+  // 장애인전용·확장형·친환경 비율(현행 원문에서 읽은 것). 못 읽은 부분이 있으면 상태줄에 알린다.
+  if (d.parking?.ratios) {
+    state.project.parkingRatios = d.parking.ratios;
+    const R = d.parking.ratios;
+    const open = [["장애인", R.disabled], ["확장형", R.expanded], ["친환경", R.eco]].filter(([, x]) => x?.note).map(([k]) => k);
+    if (open.length) parkNote += ` / 주차 비율 원문 확인 필요: ${open.join("·")}`;
+  }
 
   // 조경 비율은 연면적 구간별로 갈리므로 구간표를 보관하고, 계산할 때 현재 연면적으로 고른다.
   state.landscapeRules = d.landscape?.rules || null;
@@ -726,6 +789,7 @@ function applyRegister(d, { auto }) {
   setCell("parkingType", "before", `${pmech ? "자주식+기계식" : "자주식"} (대장: 옥내 ${pin}대, 옥외 ${pout}대)`);
   setCell("parkingIn", "before", `${pin} 대`);
   if (!state.project.primaryUse && ref[0]?.mainUse) setField("primaryUse", ref[0].mainUse);
+  showUseHint();
   // 변경후는 변경전과 같게 채워 둔다(리모델링은 대부분 그대로) — 바뀌는 것만 증감이나 변경후를 고친다.
   setCell("buildingArea", "delta", "");
   for (const k of ["buildingArea", "scale", "height"])
@@ -1173,6 +1237,8 @@ function buildProjectPayload() {
     mode: state.mode,
     plannedBuildingArea: buildingAreaInput(),
     existingBuildingArea: num(state.values.buildingArea?.before),
+    existingPermitDate: existingPermitDate(),
+    existingApprovalDate: existingApprovalDate(),
     plannedFloorsAbove: floorsAbove(state.values.scale?.[planSlot()]),
     // 높이·규모의 변경전·변경후 — AI가 "높이가 바뀌는지 알 수 없다"로 확인필요를 내지 않도록 넘긴다.
     plannedHeight: String(state.values.height?.[planSlot()] || "").trim() || null,
@@ -1187,7 +1253,7 @@ function buildProjectPayload() {
     },
     parking: {
       areaPerSpace: num(state.values.parkingOut?.legal) || 200,
-      ecoRatio: ecoRatio(),
+      ...parkingRatios(),
       parkingType: state.values.parkingType?.[planSlot()] || "",
       source: state.values.parkingType?.basis || "",
     },

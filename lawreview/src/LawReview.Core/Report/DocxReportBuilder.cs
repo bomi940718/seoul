@@ -136,12 +136,17 @@ public sealed class DocxReportBuilder
 
         rows.Add(new[] { "주차대수 (계획 연면적 기준)", o.Parking.TotalFormula,
             o.ParkingAtLegalMax is null ? "-" : o.ParkingAtLegalMax.TotalFormula, p.Parking.Source });
+        // 근거 칸은 원문에서 비율을 읽은 조문 표기(현행 법령명) — 숫자를 손으로 쓰지 않는다.
+        // (2026-11-23 이전에는 장애인·확장형 근거 칸에 모두 3퍼센트 문구가 박혀 있었다 — 확장형은 30퍼센트다)
         if (o.Parking.DisabledFormula is not null)
             rows.Add(new[] { "장애인전용", o.Parking.DisabledFormula,
-                o.ParkingAtLegalMax?.DisabledFormula ?? "-", "주차대수의 3퍼센트 이상" });
+                o.ParkingAtLegalMax?.DisabledFormula ?? "-", p.Parking.Disabled?.Basis ?? "" });
         if (o.Parking.ExpandedFormula is not null)
             rows.Add(new[] { "확장형", o.Parking.ExpandedFormula,
-                o.ParkingAtLegalMax?.ExpandedFormula ?? "-", "주차대수의 3퍼센트 이상" });
+                o.ParkingAtLegalMax?.ExpandedFormula ?? "-", p.Parking.Expanded?.Basis ?? "" });
+        if (o.Parking.EcoFormula is not null)
+            rows.Add(new[] { "친환경", o.Parking.EcoFormula,
+                o.ParkingAtLegalMax?.EcoFormula ?? "-", p.Parking.Eco?.Basis ?? "" });
 
         body.Append(Table(rows));
         body.Append(Paragraph(""));

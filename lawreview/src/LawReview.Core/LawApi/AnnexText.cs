@@ -14,8 +14,9 @@ namespace LawReview.Core.LawApi;
 /// </summary>
 public static class AnnexText
 {
-    // "[별표 3] <개정 …>" / "[별표 2］" (닫는 괄호가 전각인 원문도 있다)
-    private static readonly Regex AnnexHeader = new(@"^\s*﻿?\[별[표지]\s*\d+", RegexOptions.Compiled);
+    // "[별표 3] <개정 …>" / "[별표 2］" (닫는 괄호가 전각인 원문도 있다) / "【별표 4】"(가평군 군계획 조례 — 2026-11-23 확인).
+    // 머리글을 못 알아보면 별표 하나를 자를 때 끝을 못 찾아 파일 끝까지 이어 붙인다.
+    private static readonly Regex AnnexHeader = new(@"^\s*﻿?[\[【［]\s*별[표지]\s*\d+", RegexOptions.Compiled);
 
     /// <summary>
     /// 조례 별표 묶음(HWP 한 파일에 여러 별표)에서 제목에 <paramref name="titleKeyword"/>가 들어간
@@ -69,9 +70,13 @@ public static class AnnexText
 
         if (use.Length >= 2)
         {
-            var picked = PickItemBlocks(lines, use, maxChars);
-            if (picked.Length > 0)
-                return $"{Header(lines)}\n(용도 \"{use}\"에 해당하는 항목만 발췌 — 전문은 원문 링크 참조)\n{picked}";
+            // 큰 표 안의 용도 행(별표 2 대상시설 × 편의시설, 교통영향평가 용도별 규모 등)은 항목 단위로는 잡히지 않는다
+            // — 표 행을 칸별로 먼저 옮기고, 남는 분량에 항목(비고 등) 발췌를 붙인다.
+            var table = AnnexTable.DescribeRowsForUse(text, use, maxChars / 2);
+            var picked = PickItemBlocks(lines, use, maxChars - table.Length);
+            if (table.Length > 0 || picked.Length > 0)
+                return $"{Header(lines)}\n(용도 \"{use}\"에 해당하는 항목만 발췌 — 전문은 원문 링크 참조)\n" +
+                       string.Join("\n", new[] { table, picked }.Where(s => s.Length > 0));
         }
         return $"{text[..maxChars]}\n…(이하 생략 — 전문은 원문 링크 참조)";
     }

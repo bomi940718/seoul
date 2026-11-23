@@ -14,4 +14,9 @@ public interface IJudgmentProvider
         ProjectInput project, CancellationToken ct = default);
 }
 
-public sealed record Judgment(Applicability Applicability, string Reason);
+/// <summary>판정 결과.</summary>
+/// <param name="Quote">
+/// 판정의 근거가 된 조문 원문 문구(AI가 원문에서 그대로 옮긴 것). 엔진이 이 문구가 실제 인용 조문에 있는지 확인하고,
+/// 없으면 판정을 버린다 — 원문에 없는 기준으로 판정하지 못하게 하는 장치(대원칙 2).
+/// </param>
+public sealed record Judgment(Applicability Applicability, string Reason, string? Quote = null);

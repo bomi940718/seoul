@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>법규검토 — 중개사</title>
+<link rel="stylesheet" href="/entry.css">
+</head>
+<body data-entry="agent">
+
+<header class="entry-top">
+  <a class="back" href="/">← 처음</a>
+  <div class="brand">법규검토</div>
+  <div class="who">중개사 · 용도변경</div>
+</header>
+
+<main class="wrap">
+  <section class="panel">
+    <h2>이 자리에 이 업종이 들어올 수 있나</h2>
+
+    <label class="field"><span>주소</span>
+      <input id="address" placeholder="지번 또는 도로명 주소" autocomplete="street-address">
+    </label>
+    <div class="row3">
+      <label class="field"><span>동</span><input id="dong" placeholder="예: 101"></label>
+      <label class="field"><span>층</span><input id="floor" placeholder="예: 2, 지하1"></label>
+      <label class="field"><span>호</span><input id="ho" placeholder="예: 201"></label>
+    </div>
+    <label class="field"><span>들어올 업종</span>
+      <input id="use" placeholder="예: 일반음식점, 학원, 휴게음식점" autocomplete="off">
+      <span class="hint">업종을 치면 건축법 시행령 별표 1(현행 원문)에서 그 낱말이 나오는 목을 보여 줍니다</span>
+    </label>
+    <label class="field"><span>쓰는 면적 (㎡)</span>
+      <input id="area" inputmode="decimal" placeholder="예: 85">
+      <span class="hint">비우면 주차 대수는 세지 않습니다</span>
+    </label>
+    <button class="go" id="go">확인하기</button>
+    <p class="msg" id="msg" hidden></p>
+  </section>
+
+  <section id="result" hidden>
+    <section class="panel site" id="site"></section>
+    <p class="guide">원문에서 정해지는 것만 판정합니다. "건축사 확인 필요"가 붙은 칸은 건축사에게 확인하세요.</p>
+    <div class="use-warn-banner" id="useWarn" hidden></div>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <footer class="contact">연락처 · 채널 — 공개 전에 채웁니다</footer>
+</main>
+
+<script src="/cards.js"></script>
+<script src="/uses.js"></script>
+<script src="/entry.js"></script>
+</body>
+</html>

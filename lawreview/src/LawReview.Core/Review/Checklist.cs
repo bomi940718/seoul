@@ -35,7 +35,14 @@ public sealed class ChecklistItem
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public JudgmentType Judgment { get; set; }
     public List<LawBasis> Basis { get; set; } = new(); // 근거 법령·조문 (우선순위 순서대로)
-    public string? LegalCriterion { get; set; }        // 법적 기준 요약 (요약표용)
+    /// <summary>
+    /// 옛 "법적 기준 요약" 문장. **2026-11-22부터 쓰지 않는다** — 사람이 쓴 요약은 판단이 들어가고
+    /// 법이 바뀌어도 따라가지 못한다(대원칙 2·3). 검토서 "법적 기준" 칸은 <see cref="Criteria"/>와
+    /// <see cref="ItemScreen"/>의 원문 발췌로 채운다. 남아 있으면 테스트가 막는다.
+    /// </summary>
+    public string? LegalCriterion { get; set; }
+    /// <summary>"법적 기준" 칸에 원문 그대로 싣는 문구들. 검토할 때마다 현행 원문에서 찾는다.</summary>
+    public List<CriterionSource> Criteria { get; set; } = new();
     public string? Note { get; set; }
     /// <summary>
     /// AI에 넘기기 전에 코드로 거르는 대상 요건(행위·규모·주체). 하나라도 명백히 못 미치면 "해당없음"으로 확정한다.
@@ -44,21 +51,78 @@ public sealed class ChecklistItem
     public ItemScreen? Screen { get; set; }
 }
 
-/// <summary>항목의 대상 요건. 모두 "이 조건을 만족해야 대상"이라는 뜻이다.</summary>
+/// <summary>
+/// 항목의 대상 요건. 모두 "이 조건을 만족해야 대상"이라는 뜻이다.
+/// **숫자는 여기 쓰지 않는다**(대원칙 3): 면적·층수·높이 하한은 원문에서 읽을 자리(<see cref="CriterionSource"/>)만 적고,
+/// 공공·신축 같은 조건은 그 조건을 정한 원문 문구(<see cref="Anchors"/>)가 지금도 있는지 검토할 때마다 확인한다.
+/// </summary>
 public sealed class ItemScreen
 {
     /// <summary>신축·증축·개축·재축만 대상 (면적이 늘지 않는 리모델링·대수선·용도변경은 대상 아님).</summary>
     public bool NewWorkOnly { get; set; }
-    /// <summary>대상 면적 하한(㎡): 신축은 연면적, 그 밖에는 증가 연면적.</summary>
-    public double? MinArea { get; set; }
     /// <summary>국가·지방자치단체·공공기관이 건축하는 경우만 대상.</summary>
     public bool PublicOnly { get; set; }
+    /// <summary>대상 면적 하한 — 원문에서 읽는다.</summary>
+    public CriterionSource? MinArea { get; set; }
+    /// <summary>
+    /// 면적을 무엇으로 보나 — 원문 표현을 따른다.
+    /// "work"(기본): 신축은 연면적, 그 밖에는 늘어나는 면적("신축ㆍ증축 또는 개축하는 부분의 연면적").
+    /// "total": 공사 뒤 건축물 연면적 전체("연면적이 2천제곱미터 이상인 건축물", "모든 건축물의 연면적을 합산").
+    /// </summary>
+    public string AreaBasis { get; set; } = "work";
+    /// <summary>대상 층수 하한(지상층) — 원문에서 읽는다.</summary>
+    public CriterionSource? MinFloors { get; set; }
+    /// <summary>대상 높이 하한(m) — 원문에서 읽는다. 원문이 "초과"면 경계값은 대상이 아니다.</summary>
+    public CriterionSource? MinHeight { get; set; }
+    /// <summary>
+    /// 숫자 요건을 어떻게 묶나 — 원문 표현을 따른다. "all"(기본): 모두 갖춰야 대상("6층 이상으로서 연면적 …").
+    /// "any": 하나라도 갖추면 대상("층수가 30층 이상이거나 높이가 120미터 이상").
+    /// </summary>
+    public string Combine { get; set; } = "all";
+    /// <summary>위 조건(공공·신축 등)을 정한 원문 문구. 하나라도 원문에서 사라지면 거르지 않고 판정을 보류한다.</summary>
+    public List<CriterionSource> Anchors { get; set; } = new();
+}
+
+/// <summary>
+/// 원문에서 찾을 문구. 숫자를 읽을 때는 패턴에 <c>(?&lt;n&gt;…)</c> 그룹을 둔다.
+/// 패턴은 공백·줄바꿈·표 선을 무시하고 맞춘다(<see cref="CriterionReader"/>).
+/// </summary>
+public sealed class CriterionSource
+{
+    public string LawName { get; set; } = "";
+    /// <summary>법제처 법령ID(법령만). 이름이 바뀌어도 같은 법령을 따라간다.</summary>
+    public string? LawId { get; set; }
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public LawTarget Target { get; set; } = LawTarget.Law;
+    /// <summary>조문 번호 ("10의2" 형식). 별표면 비운다.</summary>
+    public string? Article { get; set; }
+    /// <summary>별표 번호 (예: "별표 1"). 조문이면 비운다.</summary>
+    public string? Annex { get; set; }
+    /// <summary>찾을 문구(정규식). 숫자는 (?&lt;n&gt;[0-9,.천백만]+) 그룹으로.</summary>
+    public string Pattern { get; set; } = "";
+    /// <summary>찾지 못했을 때 알릴 이름 (예: "연면적 기준", "공공 주체 요건").</summary>
+    public string Label { get; set; } = "";
+
+    /// <summary>"건축법 시행령 제27조의2", "녹색건축물 조성 지원법 시행령 별표 1".</summary>
+    public string Where(string? currentLawName = null)
+    {
+        var name = currentLawName is { Length: > 0 } ? currentLawName : LawName;
+        if (Annex is { Length: > 0 }) return $"{name} {Annex}";
+        if (Article is not { Length: > 0 } a) return name;
+        var parts = a.Split('의');
+        return parts.Length > 1 ? $"{name} 제{parts[0]}조의{parts[1]}" : $"{name} 제{a}조";
+    }
 }
 
 /// <summary>근거 법령 참조. LawName의 "{시}"/"{구}"는 프로젝트의 지자체명으로 치환된다.</summary>
 public sealed class LawBasis
 {
     public string LawName { get; set; } = "";
+    /// <summary>
+    /// 법제처 법령ID(6자리). 법령(Target=Law)은 이 ID로 조회한다 — 제명이 바뀌어도 같은 법령을 따라가고,
+    /// "이름이 비슷한 다른 법령"을 집는 일이 없다. 조례·행정규칙은 쓰지 않는다(이름으로 찾는다).
+    /// </summary>
+    public string? LawId { get; set; }
     public string? Article { get; set; }               // 조문 번호 ("48의2" 형식 지원)
     /// <summary>
     /// 조문 제목 키워드. 조례처럼 지자체마다 조문번호가 다른 경우 번호 대신 사용.
@@ -72,6 +136,11 @@ public sealed class LawBasis
     public string? ArticleBodyKeyword { get; set; }
     /// <summary>별표 참조 (예: "별표 12"). 내용은 파일이므로 검토서에 원문 링크로 안내된다.</summary>
     public string? Annex { get; set; }
+    /// <summary>
+    /// 조례가 받은 모법 조문 "법령ID:조문"(예: "009419:84" = 국토계획법 시행령 제84조). 있으면 **법제처 연계**로
+    /// 그 지자체 조례와 조문을 먼저 찾는다 — 이름·제목이 지자체마다 달라도 된다(3-A). 연계가 없으면 이름·제목으로 찾는다.
+    /// </summary>
+    public string? Parent { get; set; }
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public LawTarget Target { get; set; } = LawTarget.Law;
 }
