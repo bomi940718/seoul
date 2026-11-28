@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Reflection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Rewrite;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
@@ -55,6 +56,32 @@ public static class WebHostRunner
         IFileProvider files = wwwrootPath is { Length: > 0 } dir && Directory.Exists(dir)
             ? new PhysicalFileProvider(Path.GetFullPath(dir))
             : new ManifestEmbeddedFileProvider(Assembly.GetExecutingAssembly(), "wwwroot");
+
+        // 관리자 화면 조각 덜어내기(7단계) — 공개 모드이거나 사용자판이면 건축주·중개사 화면의 관리자 묶음(admin:start~end)을
+        // 지우고 보내고, admin-history.js는 빈 스크립트로 준다. 관리자판의 건축사 서버에서만 그대로 나간다.
+        if (publicMode || !LawReview.Core.Edition.IsAdmin)
+            app.Use(async (ctx, next) =>
+            {
+                var path = ctx.Request.Path.Value ?? "";
+                if (path.Equals("/admin-history.js", StringComparison.OrdinalIgnoreCase))
+                {
+                    ctx.Response.ContentType = "text/javascript; charset=utf-8";
+                    ctx.Response.Headers.CacheControl = "no-cache";
+                    await ctx.Response.WriteAsync("// 관리자 전용 기능은 이 화면에 없습니다.\n");
+                    return;
+                }
+                if (AdminStripped.Contains(path) && files.GetFileInfo(path.TrimStart('/')) is { Exists: true } fi)
+                {
+                    using var reader = new StreamReader(fi.CreateReadStream());
+                    var text = StripAdmin(await reader.ReadToEndAsync());
+                    ctx.Response.ContentType = path.EndsWith(".css", StringComparison.OrdinalIgnoreCase)
+                        ? "text/css; charset=utf-8" : "text/html; charset=utf-8";
+                    ctx.Response.Headers.CacheControl = "no-cache";
+                    await ctx.Response.WriteAsync(text);
+                    return;
+                }
+                await next();
+            });
         app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
         // 화면 파일은 쓸 때마다 서버에 바뀌었는지 묻게 한다(no-cache = 저장은 하되 다시 확인) — 고친 화면이 휴대폰 캐시에
         // 남아 옛 모양이 보이는 일을 막는다(7단계 — 실측: 고친 entry.css가 브라우저 캐시 때문에 안 보였다). 안 바뀌었으면 304라 가볍다.
@@ -72,7 +99,18 @@ public static class WebHostRunner
 
     /// <summary>공개 모드에서 내주지 않는 건축사 화면 파일.</summary>
     private static readonly HashSet<string> ArchitectOnlyFiles = new(StringComparer.OrdinalIgnoreCase)
-        { "/architect.html", "/app.js", "/app.css", "/admin-history.js" };
+        { "/architect.html", "/app.js", "/app.css" };
+
+    /// <summary>관리자 묶음을 덜어내고 보내는 화면 파일(공개 모드·사용자판).</summary>
+    private static readonly HashSet<string> AdminStripped = new(StringComparer.OrdinalIgnoreCase)
+        { "/owner.html", "/agent.html", "/entry.css" };
+
+    private static readonly System.Text.RegularExpressions.Regex AdminBlock = new(
+        @"[ \t]*<!-- admin:start[\s\S]*?<!-- admin:end -->[ \t]*\r?\n?|/\* admin:start[\s\S]*?/\* admin:end \*/\r?\n?",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>화면 파일에서 관리자 묶음(&lt;!-- admin:start … admin:end --&gt;, /* admin:start … admin:end */)을 지운다.</summary>
+    public static string StripAdmin(string text) => AdminBlock.Replace(text, "");
 
     private static int FindFreePort()
     {

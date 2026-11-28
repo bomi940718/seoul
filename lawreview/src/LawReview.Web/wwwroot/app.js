@@ -2296,6 +2296,7 @@ async function openSettings(notice) {
   $("#setModel").value = s.claudeModel || "claude-sonnet-5-5";
   $("#setVworldDomain").value = s.vworldDomain || "http://localhost";
   $("#setQueryLog").value = s.queryLogRoot || "";
+  $("#setQueryLog").closest("label").hidden = s.admin === false;   // 사용자판은 NAS 조회 기록을 쓰지 않는다
   $("#setMoleg").placeholder = s.hasMoleg ? "저장됨 (변경 시 입력)" : "미입력";
   $("#setClaude").placeholder = s.hasClaude ? "저장됨 (변경 시 입력)" : "미입력";
   $("#setVworld").placeholder = s.hasVworld ? "저장됨 (변경 시 입력)" : "미입력";

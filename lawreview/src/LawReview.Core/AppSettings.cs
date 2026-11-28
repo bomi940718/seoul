@@ -19,7 +19,7 @@ public sealed class AppSettings
     /// 조회 기록 폴더(NAS) — 건축주·중개사 조회와 건축사 조회 사본을 남긴다(History/QueryLog). 비우면 NAS에 쓰지 않는다.
     /// 설정 파일에 이 칸이 없던 PC도 기본값으로 시작한다.
     /// </summary>
-    public string QueryLogRoot { get; set; } = History.QueryLog.DefaultRoot;
+    public string QueryLogRoot { get; set; } = Edition.IsAdmin ? History.QueryLog.DefaultRoot : "";
 
     /// <summary>판정에 쓰는 Claude 모델의 기본값.</summary>
     public const string DefaultClaudeModel = "claude-sonnet-5-5";
@@ -38,6 +38,8 @@ public sealed class AppSettings
     public static AppSettings Load()
     {
         var s = File.Exists(FilePath) ? Parse(File.ReadAllText(FilePath)) : new AppSettings();
+        // 사용자판(협력사)은 NAS 조회 기록을 쓰지 않는다 — 설정 파일·묶인 설정에 경로가 있어도 비운다(platform-plan.md "배포 때 바꿀 것" 2).
+        if (!Edition.IsAdmin) s.QueryLogRoot = "";
         return WithBundledDefaults(s, Bundled.Value);
     }
 

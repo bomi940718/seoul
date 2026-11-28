@@ -79,7 +79,12 @@ public sealed class QueryLog
     public sealed record Write(string RelativePath, string? Content = null, IReadOnlyList<string>? CsvHeader = null, IReadOnlyList<string>? CsvRow = null);
 
     /// <summary>뒤에서 쓰도록 줄 세운다(응답을 막지 않는다).</summary>
-    public void Enqueue(params Write[] writes) => _queue.Writer.TryWrite(writes);
+    public void Enqueue(params Write[] writes)
+    {
+        // 사용자판(협력사)은 기록하지 않는다 — 기록 폴더가 비어 있으면 이 PC 대기 폴더에도 쌓지 않는다.
+        if (!Edition.IsAdmin && Root.Length == 0) return;
+        _queue.Writer.TryWrite(writes);
+    }
 
     private async Task PumpAsync()
     {

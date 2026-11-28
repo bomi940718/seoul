@@ -31,7 +31,7 @@ public static class ApiEndpoints
     /// </param>
     public static void Map(WebApplication app, bool publicMode = false)
     {
-        app.MapGet("/api/ping", () => Results.Ok(new { ok = true, mode = publicMode ? "public" : "architect" }));
+        app.MapGet("/api/ping", () => Results.Ok(new { ok = true, mode = publicMode ? "public" : "architect", edition = Edition.IsAdmin ? "admin" : "user" }));
 
         // 공개 입구(중개사·건축주) API — 두 모드 모두에 있다.
         PublicEndpoints.Map(app);
@@ -55,6 +55,7 @@ public static class ApiEndpoints
                 claudeModel = s.ClaudeModel,
                 vworldDomain = s.VworldDomain,
                 queryLogRoot = s.QueryLogRoot,
+                admin = Edition.IsAdmin,   // 사용자판이면 조회 기록 폴더 칸을 숨긴다(7단계)
             });
         });
 
@@ -364,7 +365,7 @@ public static class ApiEndpoints
 
         // ── 이전 조회(사이드바) — 이 PC에서 자동조회한 주소마다 그때 화면 ─────────
         // 공개 모드에는 없다(위에서 return). 「건축주·중개사」 목록은 NAS 기록 폴더가 열릴 때만 —
-        // 배포판에서는 관리자만 보게 바꾼다(platform-plan.md "배포 때 바꿀 것 — 조회 기록").
+        // 관리자판에서만 등록한다(Edition — 7단계).
         app.MapGet("/api/history", () => Results.Ok(new { pc = HistoryStore.Shared.Pc, items = HistoryStore.Shared.List() }));
 
         app.MapGet("/api/history/{id}", (string id) =>
@@ -379,31 +380,35 @@ public static class ApiEndpoints
             return Results.Ok(meta);
         });
 
-        app.MapGet("/api/history/public", async () =>
+        // 「건축주·중개사」 조회 기록 보기 — 관리자판만(사용자판 exe에는 이 주소가 없다, 7단계).
+        if (Edition.IsAdmin)
         {
-            // NAS가 끊긴 망 드라이브는 폴더 확인만으로 수십 초 멈출 수 있다 — 5초 안에 못 보면 "열리지 않음".
-            // 이 PC 대기 폴더(NAS에 아직 못 옮긴 것)는 바로 읽고, NAS는 5초까지만 기다린다.
-            var log = QueryLog.Shared;
-            var now = DateTime.Now;
-            var pending = PublicQueries.ListPending(log, now);
-            var look = Task.Run(() => PublicQueries.ListNas(log, now));
-            var nas = await Task.WhenAny(look, Task.Delay(TimeSpan.FromSeconds(5))) == look ? look.Result : null;
-            var items = (nas ?? Array.Empty<PublicQueryRow>()).Concat(pending)
-                .GroupBy(r => r.Id).Select(g => g.First())
-                .OrderByDescending(r => r.Id, StringComparer.Ordinal).ToList();
-            return Results.Ok(new { available = nas is not null || items.Count > 0, nasOnline = nas is not null, pending = pending.Count, root = log.Root, items });
-        });
+            app.MapGet("/api/history/public", async () =>
+            {
+                // NAS가 끊긴 망 드라이브는 폴더 확인만으로 수십 초 멈출 수 있다 — 5초 안에 못 보면 "열리지 않음".
+                // 이 PC 대기 폴더(NAS에 아직 못 옮긴 것)는 바로 읽고, NAS는 5초까지만 기다린다.
+                var log = QueryLog.Shared;
+                var now = DateTime.Now;
+                var pending = PublicQueries.ListPending(log, now);
+                var look = Task.Run(() => PublicQueries.ListNas(log, now));
+                var nas = await Task.WhenAny(look, Task.Delay(TimeSpan.FromSeconds(5))) == look ? look.Result : null;
+                var items = (nas ?? Array.Empty<PublicQueryRow>()).Concat(pending)
+                    .GroupBy(r => r.Id).Select(g => g.First())
+                    .OrderByDescending(r => r.Id, StringComparer.Ordinal).ToList();
+                return Results.Ok(new { available = nas is not null || items.Count > 0, nasOnline = nas is not null, pending = pending.Count, root = log.Root, items });
+            });
 
-        app.MapGet("/api/history/public/{id}", async (string id) =>
-        {
-            var log = QueryLog.Shared;
-            if (PublicQueries.Load(log, id, nas: false) is { } local) return Results.Content(local, "application/json");
-            var look = Task.Run(() => PublicQueries.Load(log, id));
-            if (await Task.WhenAny(look, Task.Delay(TimeSpan.FromSeconds(8))) != look)
-                return Results.NotFound(new { message = "NAS(조회 기록 폴더)에 연결되지 않아 기록을 읽지 못했습니다." });
-            return look.Result is { } json ? Results.Content(json, "application/json")
-                                           : Results.NotFound(new { message = "기록이 없습니다." });
-        });
+            app.MapGet("/api/history/public/{id}", async (string id) =>
+            {
+                var log = QueryLog.Shared;
+                if (PublicQueries.Load(log, id, nas: false) is { } local) return Results.Content(local, "application/json");
+                var look = Task.Run(() => PublicQueries.Load(log, id));
+                if (await Task.WhenAny(look, Task.Delay(TimeSpan.FromSeconds(8))) != look)
+                    return Results.NotFound(new { message = "NAS(조회 기록 폴더)에 연결되지 않아 기록을 읽지 못했습니다." });
+                return look.Result is { } json ? Results.Content(json, "application/json")
+                                               : Results.NotFound(new { message = "기록이 없습니다." });
+            });
+        }
 
         // ── 장애인 편의시설(4-C) — 면적표 용도별 대상 여부와 의무·권장 시설 ──────────
         // 편의증진법 시행령 [별표 1](대상)·제5조제3호(증축·대수선·용도변경)·[별표 2](의무·권장). 용도는 건축법 별표 1로 먼저 분류한다.

@@ -5,7 +5,8 @@ REM
 REM   키 원본: %USERPROFILE%\.lawreview\share-keys.json  (저장소 밖 — 절대 커밋하지 않는다)
 REM   기본 대상: Y:\8.Tools\lawreview-dist   (다른 곳:  build-share.bat D:\어딘가)
 REM
-REM 일반 빌드(build-exe.bat)와 중간 파일을 섞지 않으려고 obj\share\ 를 따로 쓴다.
+REM 사용자판(-p:LawReviewEdition=user, 7단계): 건축주·중개사 조회 기록 보기·NAS 기록·관리자 사이드바가 빠진다.
+REM 일반 빌드(build-exe.bat = 관리자판)와 중간 파일을 섞지 않으려고 obj\share\ 를 따로 쓴다.
 REM 섞이면 키가 든 Core.dll이 일반 빌드에 재사용될 수 있다.
 
 setlocal
@@ -29,7 +30,7 @@ echo [2/3] 공유용 단일 exe 게시 (키 포함)...
 dotnet publish src\LawReview.App -c Release -r win-x64 --self-contained ^
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true ^
   -p:EnableCompressionInSingleFile=true ^
-  -p:BundledSettings="%KEYS%" -p:IntermediateOutputPath=obj\share\ -p:OutputPath=bin\share\ ^
+  -p:BundledSettings="%KEYS%" -p:LawReviewEdition=user -p:IntermediateOutputPath=obj\share\ -p:OutputPath=bin\share\ ^
   -o "%OUT%" || goto :fail
 
 echo [3/3] 공유 폴더로 복사: %DEST%

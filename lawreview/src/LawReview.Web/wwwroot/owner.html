@@ -13,8 +13,9 @@
   <div class="brand">법규검토</div>
   <div class="who">건축주</div>
   <div class="top-spacer"></div>
-  <!-- 관리자 전용(건축사 서버에서만 보임) — 공개 배포 때 이 버튼·aside·admin-history.js를 덜어낸다 -->
+  <!-- admin:start — 관리자 전용(관리자판 · 건축사 서버에서만). 공개 모드·사용자판에서는 서버가 이 묶음을 덜어내고 보낸다 -->
   <button class="hist-btn" id="btnHistory" hidden>☰ 조회 기록</button>
+  <!-- admin:end -->
 </header>
 
 <main class="wrap">
@@ -73,6 +74,7 @@
 <script src="/cards.js"></script>
 <script src="/uses.js"></script>
 <script src="/entry.js"></script>
+<!-- admin:start -->
 <aside class="history" id="history" hidden>
   <div class="hist-head"><b>조회 기록</b><button class="hist-close" id="btnHistoryClose" title="닫기">×</button></div>
   <div class="hist-tabs">
@@ -83,6 +85,7 @@
   <div class="hist-list" id="histList"></div>
   <div class="hist-foot" id="histFoot"></div>
 </aside>
+<!-- admin:end -->
 <script src="/admin-history.js"></script>
 </body>
 </html>

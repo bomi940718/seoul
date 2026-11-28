@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    관리자판 / 사용자판(7단계, 11-28 사용자 지시 "공개 전에 관리자용과 사용자용부터 분리").
+    기본 = 관리자판(사용자 본인 PC — build-exe.bat). 협력사용 build-share.bat는 -p:LawReviewEdition=user 로 빌드한다.
+    사용자판에는 건축주·중개사 조회 기록 보기·NAS 기록·관리자 사이드바가 아예 들어가지 않는다(LawReview.Core.Edition).
+  -->
+  <PropertyGroup Condition="'$(LawReviewEdition)' == 'user'">
+    <DefineConstants>$(DefineConstants);USER_EDITION</DefineConstants>
+  </PropertyGroup>
+</Project>
