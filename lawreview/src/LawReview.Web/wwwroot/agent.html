@@ -12,6 +12,9 @@
   <a class="back" href="/">← 처음</a>
   <div class="brand">법규검토</div>
   <div class="who">중개사 · 용도변경</div>
+  <div class="top-spacer"></div>
+  <!-- 관리자 전용(건축사 서버에서만 보임) — 공개 배포 때 이 버튼·aside·admin-history.js를 덜어낸다 -->
+  <button class="hist-btn" id="btnHistory" hidden>☰ 조회 기록</button>
 </header>
 
 <main class="wrap">
@@ -34,22 +37,42 @@
       <input id="area" inputmode="decimal" placeholder="예: 85">
       <span class="hint">비우면 주차 대수는 세지 않습니다</span>
     </label>
+    <label class="field"><span>건축물대장의 '위반건축물' 표시</span>
+      <select id="violation">
+        <option value="">모름 (발급본을 아직 안 봄)</option>
+        <option value="없음">없음</option>
+        <option value="있음">있음</option>
+      </select>
+      <span class="hint">정부24 건축물대장(표제부) 발급본 위쪽에 찍힙니다 — 공개 조회 자료에는 없습니다</span>
+    </label>
     <button class="go" id="go">확인하기</button>
+    <p class="save-note">넣은 주소와 확인 결과는 문의에 답하기 위해 저장됩니다.</p>
     <p class="msg" id="msg" hidden></p>
   </section>
 
   <section id="result" hidden>
     <section class="panel site" id="site"></section>
-    <p class="guide">원문에서 정해지는 것만 판정합니다. "건축사 확인 필요"가 붙은 칸은 건축사에게 확인하세요.</p>
+    <p class="guide">원문에서 정해지는 것만 판정합니다. 결과 칸에 "건축사"가 붙은 줄은 건축사에게 확인하세요.</p>
     <div class="use-warn-banner" id="useWarn" hidden></div>
     <div class="cards" id="cards"></div>
   </section>
 
-  <footer class="contact">연락처 · 채널 — 공개 전에 채웁니다</footer>
+  <footer class="contact"><div class="ct-name">미유헌종합건축사사무소</div><div class="ct-lines"><a href="tel:010-8512-0546">전화 010-8512-0546</a> · <a href="mailto:bomi940718@gmail.com">bomi940718@gmail.com</a><br>카카오톡 채널 「미유헌건축」 · <a href="https://www.instagram.com/miyouhun" target="_blank" rel="noopener">인스타그램 @miyouhun</a><br>경기도 안양시 동안구 시민대로161 1026호</div></footer>
 </main>
 
 <script src="/cards.js"></script>
 <script src="/uses.js"></script>
 <script src="/entry.js"></script>
+<aside class="history" id="history" hidden>
+  <div class="hist-head"><b>조회 기록</b><button class="hist-close" id="btnHistoryClose" title="닫기">×</button></div>
+  <div class="hist-tabs">
+    <button class="hist-tab active" data-src="this" id="histTabThis"></button>
+    <button class="hist-tab" data-src="all">전체</button>
+  </div>
+  <input class="hist-search" id="histSearch" placeholder="주소 · 용도 · 결과로 찾기" spellcheck="false">
+  <div class="hist-list" id="histList"></div>
+  <div class="hist-foot" id="histFoot"></div>
+</aside>
+<script src="/admin-history.js"></script>
 </body>
 </html>

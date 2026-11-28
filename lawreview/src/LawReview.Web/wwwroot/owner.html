@@ -12,6 +12,9 @@
   <a class="back" href="/">← 처음</a>
   <div class="brand">법규검토</div>
   <div class="who">건축주</div>
+  <div class="top-spacer"></div>
+  <!-- 관리자 전용(건축사 서버에서만 보임) — 공개 배포 때 이 버튼·aside·admin-history.js를 덜어낸다 -->
+  <button class="hist-btn" id="btnHistory" hidden>☰ 조회 기록</button>
 </header>
 
 <main class="wrap">
@@ -38,27 +41,48 @@
     <label class="field"><span id="areaLabel">연면적 (㎡)</span>
       <input id="area" inputmode="decimal" placeholder="예: 330">
     </label>
+    <div class="row3 row3-long" data-only="신축 증축" hidden>
+      <label class="field"><span>지상 층수 (공사 뒤)</span><input id="floors" inputmode="numeric" placeholder="예: 4"></label>
+      <label class="field"><span>지하 층수 (없으면 0, 모르면 비움)</span><input id="floorsBelow" inputmode="numeric" placeholder="예: 1"></label>
+      <label class="field"><span>건축면적 (㎡, 모르면 비움)</span><input id="buildingArea" inputmode="decimal" placeholder="1층 바닥 면적 — 예: 120"></label>
+    </div>
+    <p class="hint" data-only="신축 증축" hidden>층수로 소방관 진입창·피난계단·소방시설 등을 원문 기준과 비교합니다. 비운 칸의 요건은 조건부로 보입니다.</p>
     <button class="go" id="go">확인하기</button>
+    <p class="save-note">넣은 주소와 확인 결과는 문의에 답하기 위해 저장됩니다.</p>
     <p class="msg" id="msg" hidden></p>
   </section>
 
   <section id="result" hidden>
     <section class="panel site" id="site"></section>
-    <p class="guide">원문에서 정해지는 것만 판정합니다. "건축사 확인 필요"가 붙은 칸은 건축사에게 확인하세요.</p>
+    <p class="guide">원문에서 정해지는 것만 판정합니다. 결과 칸에 "건축사"가 붙은 줄은 건축사에게 확인하세요.</p>
     <div class="use-warn-banner" id="useWarn" hidden></div>
     <div class="cards" id="cards"></div>
   </section>
 
-  <section class="panel">
-    <h2>이 주소로 물어보기</h2>
-    <div class="soon-box"><b>준비 중</b> — 주소 하나에 5번까지 물어볼 수 있게 됩니다 (6단계).</div>
+  <section class="panel ask" id="ask">
+    <h2>이 주소로 물어보기 <small id="askLeft"></small></h2>
+    <p class="ask-note">위 확인 결과에 실린 법령 원문으로만 답합니다. 원문으로 정해지지 않는 것은 "건축사 확인 필요"로 답합니다. 주소 하나에 5번까지.</p>
+    <textarea id="askText" rows="3" maxlength="500" placeholder="예) 1층을 카페로 쓰면 주차장을 더 만들어야 하나요?" disabled></textarea>
+    <button class="go" id="askGo" disabled>먼저 위에서 확인하기를 누르세요</button>
+    <div class="ask-list" id="askList"></div>
   </section>
 
-  <footer class="contact">연락처 · 채널 — 공개 전에 채웁니다</footer>
+  <footer class="contact"><div class="ct-name">미유헌종합건축사사무소</div><div class="ct-lines"><a href="tel:010-8512-0546">전화 010-8512-0546</a> · <a href="mailto:bomi940718@gmail.com">bomi940718@gmail.com</a><br>카카오톡 채널 「미유헌건축」 · <a href="https://www.instagram.com/miyouhun" target="_blank" rel="noopener">인스타그램 @miyouhun</a><br>경기도 안양시 동안구 시민대로161 1026호</div></footer>
 </main>
 
 <script src="/cards.js"></script>
 <script src="/uses.js"></script>
 <script src="/entry.js"></script>
+<aside class="history" id="history" hidden>
+  <div class="hist-head"><b>조회 기록</b><button class="hist-close" id="btnHistoryClose" title="닫기">×</button></div>
+  <div class="hist-tabs">
+    <button class="hist-tab active" data-src="this" id="histTabThis"></button>
+    <button class="hist-tab" data-src="all">전체</button>
+  </div>
+  <input class="hist-search" id="histSearch" placeholder="주소 · 용도 · 결과로 찾기" spellcheck="false">
+  <div class="hist-list" id="histList"></div>
+  <div class="hist-foot" id="histFoot"></div>
+</aside>
+<script src="/admin-history.js"></script>
 </body>
 </html>

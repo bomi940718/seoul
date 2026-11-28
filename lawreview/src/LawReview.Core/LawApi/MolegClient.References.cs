@@ -99,9 +99,9 @@ public sealed partial class MolegClient
     /// </summary>
     public async Task<ReferenceSearchResult> SearchReferenceCasesAsync(
         ReferenceKind kind, string query, bool searchBody = false, int display = 20, int page = 1,
-        CancellationToken ct = default)
+        CancellationToken ct = default, bool newestFirst = false)
     {
-        using var doc = await GetJsonAsync(BuildReferenceSearchUri(kind, query, searchBody, display, page), ct);
+        using var doc = await GetJsonAsync(BuildReferenceSearchUri(kind, query, searchBody, display, page, newestFirst), ct);
         return ParseReferenceSearch(kind, doc.RootElement);
     }
 
@@ -132,13 +132,16 @@ public sealed partial class MolegClient
         return all;
     }
 
-    internal Uri BuildReferenceSearchUri(ReferenceKind kind, string query, bool searchBody, int display, int page)
+    internal Uri BuildReferenceSearchUri(ReferenceKind kind, string query, bool searchBody, int display, int page,
+        bool newestFirst = false)
     {
         var sb = new StringBuilder($"{BaseUrl}/lawSearch.do?OC={Uri.EscapeDataString(_oc)}")
             .Append("&target=").Append(ReferenceTarget(kind))
             .Append("&type=JSON&display=").Append(Math.Clamp(display, 1, 100))
             .Append("&page=").Append(Math.Max(1, page));
         if (searchBody) sb.Append("&search=2");
+        // 날짜 내림차순(2026-11-26 실측: 해석례·질의회신·판례·행정심판 모두 sort=ddes를 받는다)
+        if (newestFirst) sb.Append("&sort=ddes");
         if (!string.IsNullOrWhiteSpace(query)) sb.Append("&query=").Append(Uri.EscapeDataString(query.Trim()));
         return new Uri(sb.ToString());
     }

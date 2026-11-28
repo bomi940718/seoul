@@ -16,14 +16,22 @@
     <button class="mode" data-mode="리모델링">리모델링</button>
     <button class="mode" data-mode="증축">증축</button>
     <button class="mode" data-mode="용도변경">용도변경</button>
+    <span class="mode-sep"></span>
+    <button class="mode" data-mode="개축" title="건축법 시행령 제2조제3호">개축</button>
+    <button class="mode" data-mode="재축" title="건축법 시행령 제2조제4호">재축</button>
+    <button class="mode" data-mode="이전" title="건축법 시행령 제2조제5호">이전</button>
+    <button class="mode" data-mode="대수선" title="건축법 제2조제1항제9호 · 시행령 제3조의2">대수선</button>
+    <button class="mode" data-mode="실내건축" title="건축법 제52조의2">실내건축</button>
   </nav>
   <div class="spacer"></div>
+  <button class="btn ghost" id="btnHistory" title="이 PC에서 자동조회한 주소 — 누르면 그때 화면을 엽니다">☰ 이전 조회</button>
   <button class="btn ghost" id="btnOpen">불러오기</button>
   <button class="btn ghost" id="btnSave">저장</button>
   <button class="btn ghost" id="btnSettings">설정</button>
   <button class="btn" id="btnRun">검토 실행</button>
   <button class="btn ghost" id="btnPrint">인쇄</button>
   <button class="btn ghost" id="btnReport">검토서 저장</button>
+  <button class="btn ghost" id="btnExcel" title="요약 검토서·인증 의무·해당 지번·장별 상세·검토법규를 Excel로">Excel</button>
 </header>
 
 <nav class="tabs" id="tabs">
@@ -32,18 +40,37 @@
   <button class="tab" data-page="laws">검토법규</button>
   <button class="tab" data-page="summary">요약 검토서</button>
   <button class="tab" data-page="cert">인증 의무</button>
+  <button class="tab" data-page="bf">장애인 편의시설</button>
+  <button class="tab" data-page="fire">소방시설</button>
+  <button class="tab" data-page="sewage">정화조 · 오수</button>
   <button class="tab" data-page="district">지구단위계획 지침</button>
   <button class="tab" data-page="site">해당 지번 주요 법규</button>
   <button class="tab" data-page="detail">장별 상세검토</button>
-  <button class="tab tab-soon" data-page="kbc">한국건축규정</button>
+  <button class="tab" data-page="kbc">한국건축규정</button>
   <button class="tab tab-soon" data-page="drawing">도면 검토</button>
 </nav>
+
+<!-- 이전 조회 사이드바 — 이 PC에서 자동조회한 주소(그때 화면 전체) · NAS 기록이 열리면 건축주·중개사 조회도 -->
+<aside class="history" id="history" hidden>
+  <div class="hist-head">
+    <b>이전 조회</b>
+    <button class="hist-close" id="btnHistoryClose" title="닫기">×</button>
+  </div>
+  <div class="hist-tabs">
+    <button class="hist-tab active" data-src="mine">이 PC</button>
+    <button class="hist-tab" data-src="public" id="histTabPublic" hidden>건축주·중개사</button>
+  </div>
+  <input class="hist-search" id="histSearch" placeholder="주소 · 사업명 · 용도로 찾기" spellcheck="false">
+  <div class="hist-list" id="histList"></div>
+  <div class="hist-foot" id="histFoot"></div>
+</aside>
 
 <main id="main">
 
   <!-- ─────────── 설계개요 (검토서 p3) ─────────── -->
   <section class="page active" id="page-overview">
     <div class="guide" id="guide"><!-- app.js가 모드에 맞춰 채운다 --></div>
+    <div class="work-info" id="workInfo"><!-- 업무 유형(6-A): 정의 · 허가/신고 · 건축사 설계 — 건축법 원문 --></div>
     <div class="sheet">
       <h2 class="sheet-title">■ 설계개요</h2>
 
@@ -194,6 +221,7 @@
         <h2 class="sheet-title">■ 관련 주요 법규 검토서(요약)</h2>
         <span class="hint-inline">판정·사유·기준은 직접 고칠 수 있습니다. 고친 값이 검토서에 나갑니다 (↺ 되돌리기)</span>
       </div>
+      <div class="change-banner" id="changeBanner" hidden><!-- 변경 재검토(6-C): 지난 검토 대비 바뀐 판정 --></div>
       <table class="doc"><thead><tr>
         <th style="width:120px">법 규 명 및 조 항</th><th style="width:150px">대 상</th>
         <th style="width:31%">법 적 기 준</th><th>설 계 기 준(산정식)</th><th style="width:96px">비 고</th>
@@ -211,6 +239,45 @@
         <th style="width:120px">법 규 명 및 조 항</th><th style="width:150px">대 상</th>
         <th style="width:31%">법 적 기 준</th><th>설 계 기 준(산정식)</th><th style="width:96px">비 고</th>
       </tr></thead><tbody id="certBody"><tr><td colspan="5" class="empty">검토를 실행하세요.</td></tr></tbody></table>
+    </div>
+  </section>
+
+  <!-- 장애인 편의시설(4-C) — 면적표 용도별: 편의증진법 시행령 [별표 1] 대상 여부 · 제5조제3호 · [별표 2] 의무·권장 -->
+  <section class="page" id="page-bf">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2 class="sheet-title">■ 장애인 등 편의시설 설치 대상 및 종류</h2>
+        <button class="btn sm ghost" id="btnBfRefresh">다시 보기</button>
+      </div>
+      <p class="bf-src" id="bfSrc"></p>
+      <table class="doc bf"><thead><tr>
+        <th style="width:70px">동</th><th style="width:150px">용 도<br><span class="unit">(면적표 합계)</span></th>
+        <th style="width:150px">대 상 시 설<br><span class="unit">[별표 1]</span></th><th style="width:150px">판 정</th>
+        <th>설치하여야 하는 편의시설 <span class="unit">[별표 2] 의무</span></th><th style="width:22%">권 장</th>
+      </tr></thead><tbody id="bfBody"><tr><td colspan="6" class="empty">면적표에 용도·면적을 넣으세요.</td></tr></tbody></table>
+      <details class="bf-ref" id="bfRef" hidden><summary>[별표 2] 제3호가목 일반사항 — 편의시설별 설치기준 원문</summary><div id="bfGeneral"></div></details>
+    </div>
+  </section>
+
+  <!-- 소방시설(4-E) — 면적표 동별: 소방시설법 시행령 [별표 4] 설치 대상. 건축법 피난·방화(소방관 진입창 등)는 장별 상세검토 -->
+  <section class="page" id="page-fire">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2 class="sheet-title">■ 소방시설 설치 대상 (특정소방대상물)</h2>
+        <button class="btn sm ghost" id="btnFireRefresh">다시 보기</button>
+      </div>
+      <p class="bf-src" id="fireSrc"></p>
+      <div id="fireBody"><p class="empty">면적표에 동·층·용도·면적을 넣으세요.</p></div>
+    </div>
+  </section>
+  <section class="page" id="page-sewage">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2 class="sheet-title">■ 오수발생량 · 정화조 처리대상인원</h2>
+        <button class="btn sm ghost" id="btnSewageRefresh">다시 보기</button>
+      </div>
+      <p class="bf-src" id="sewageSrc"></p>
+      <div id="sewageBody"><p class="empty">면적표에 용도·면적을 넣으세요.</p></div>
     </div>
   </section>
 
@@ -245,13 +312,21 @@
     </div>
   </section>
 
-  <!-- 새 탭 자리 (전체 틀) — 내용은 해당 단계에서 채운다 -->
+  <!-- 한국건축규정(5단계) — 고시 별표 1 조항 408개를 이 지번·이 건물과 원문 이름으로 잇는다 -->
   <section class="page" id="page-kbc">
     <div class="sheet">
-      <h2 class="sheet-title">■ 한국건축규정</h2>
-      <p class="todo">준비 중 — 5단계에서 채웁니다. 408개 조항 중 해당하는 것을 법제처 고시 원문에서 읽어 표시합니다.</p>
+      <div class="sheet-head">
+        <h2 class="sheet-title">■ 한국건축규정</h2>
+        <button class="btn sm ghost" id="btnKbcRefresh">다시 보기</button>
+      </div>
+      <p class="bf-src" id="kbcSrc"></p>
+      <div id="kbcZones"></div>
+      <div class="kbc-filter" id="kbcFilter"></div>
+      <div id="kbcBody"><p class="empty">설계개요에서 주소를 자동조회하면 지역·지구·용도로 조항을 가릅니다.</p></div>
     </div>
   </section>
+
+  <!-- 새 탭 자리 (전체 틀) — 내용은 해당 단계에서 채운다 -->
 
   <section class="page" id="page-drawing">
     <div class="sheet">
@@ -289,6 +364,8 @@
     <label>VWorld 서비스 URL <input type="text" id="setVworldDomain"></label>
     <label>공공데이터포털 키 <input type="password" id="setDataGoKr" placeholder="미입력"></label>
     <p class="hint">data.go.kr 일반 인증키. 건축물대장(건축HUB) 조회 — 리모델링·증축·용도변경의 변경전 값.</p>
+    <label>조회 기록 폴더 (NAS) <input type="text" id="setQueryLog" spellcheck="false"></label>
+    <p class="hint">건축주·중개사 조회와 이 PC의 조회 사본을 남기는 곳. 비우면 남기지 않습니다(이 PC의 「이전 조회」는 그대로). NAS가 끊기면 이 PC에 두었다가 다시 붙을 때 옮깁니다.</p>
     <menu>
       <button value="cancel" class="btn ghost">닫기</button>
       <button value="save" id="btnSaveSettings" class="btn">저장</button>

@@ -38,9 +38,9 @@ public static class AnnexTable
         for (var i = 0; i < lines.Length; i++)
         {
             var t = lines[i].TrimStart();
-            if (t.Length == 0 || (t[0] != '┏' && t[0] != '┌')) continue;
+            if (t.Length == 0 || !"┏┌┍┎".Contains(t[0])) continue;
             var end = i + 1;
-            while (end < lines.Length && !lines[end].TrimStart().StartsWith('┗') && !lines[end].TrimStart().StartsWith('└')) end++;
+            while (end < lines.Length && !(lines[end].TrimStart() is { Length: > 0 } e && "┗└┕┖".Contains(e[0]))) end++;
             if (end >= lines.Length) break;
             var caption = "";
             for (var k = i - 1; k >= 0 && k >= i - 4; k--)
@@ -148,17 +148,37 @@ public static class AnnexTable
         var headers = Enumerable.Range(0, cols)
             .Select(c => Regex.Replace($"{groups[c]} {names[c]}", @"\s+", " ").Trim()).ToList();
 
-        var rows = new List<IReadOnlyList<string>>();
+        var rows = new List<List<string>>();
         var current = Enumerable.Range(0, cols).Select(_ => new StringBuilder()).ToArray();
+        // 세로로 이어진 칸(구분선에 막히지 않은 칸 — 예: "문화 및 집회시설" 묶음)이 시작된 행. 칸이 끝나면 그 칸의 글자를 묶음 전체 행에 다시 쓴다
+        // — 묶음 이름 글자가 여러 행에 걸쳐 나뉘어 있어도 모든 행이 온전한 이름을 갖게(11-25: 앞 행이 "문화및"만 갖던 것).
+        var spanStart = new int[cols];
+        string Clean(StringBuilder s) => Regex.Replace(s.ToString(), @"\s+", " ").Trim();
+        void CloseSpan(int c)
+        {
+            var text = Clean(current[c]);
+            for (var k = spanStart[c]; k < rows.Count; k++) rows[k][c] = text;
+            spanStart[c] = rows.Count;
+            current[c].Clear();
+        }
         var hasText = false;
         for (var i = headerEnd + 1; i < lines.Length; i++)
         {
-            if (IsSeparatorLine(lines[i]) || i == lines.Length - 1)
+            var partial = IsPartialSeparator(lines[i]);
+            if (IsSeparatorLine(lines[i]) || partial || i == lines.Length - 1)
             {
-                if (hasText) rows.Add(current.Select(s => Regex.Replace(s.ToString(), @"\s+", " ").Trim()).ToList());
+                // 일부 칸만 가로선인 줄 — 가로선이 없는 칸(이어지는 묶음 칸)에 글자가 걸쳐 있다(원문 "┃집회  ├────┼…").
+                // 예전에는 글자 줄로 보아 위아래 두 행을 하나로 합쳤다(공연장·관람장 + 집회장, 주차장 + 운전학원).
+                if (partial)
+                    foreach (var cell in Cells(lines[i]))
+                    {
+                        var (l, r) = (Snap(bounds, cell.Left), Snap(bounds, cell.Right));
+                        if (l >= 0 && r > l && cell.Text.Length > 0) Append(current[l], cell.Text);
+                    }
+                if (hasText) rows.Add(current.Select(Clean).ToList());
                 hasText = false;
                 var crossed = Crossed(lines[i], bounds);
-                for (var c = 0; c < cols; c++) if (crossed[c] || i == lines.Length - 1) current[c].Clear();
+                for (var c = 0; c < cols; c++) if (crossed[c] || i == lines.Length - 1) CloseSpan(c);
                 continue;
             }
             foreach (var cell in Cells(lines[i]))
@@ -169,7 +189,19 @@ public static class AnnexTable
                 hasText = true;
             }
         }
-        return rows.Count == 0 ? null : new Table(caption, headers, rows);
+        return rows.Count == 0 ? null : new Table(caption, headers, rows.Select(r => (IReadOnlyList<string>)r).ToList());
+    }
+
+    /// <summary>
+    /// 일부 칸은 가로선, 일부 칸은 글자인 줄(세로로 이어진 칸의 글자가 행 구분선 줄에 걸친 것).
+    /// 가로선이 세 글자 이상 이어진 칸이 있고, 글자가 든 칸에는 가로선이 없어야 한다.
+    /// </summary>
+    private static bool IsPartialSeparator(string line)
+    {
+        if (IsSeparatorLine(line) || !Regex.IsMatch(line, "[─━═]{3,}")) return false;
+        var segs = Regex.Split(line, "[│┃├┤┼┠┨╂┿┣┫╋┬┴┯┷]");
+        var text = segs.Where(s => s.Any(ch => !IsBox(ch) && ch != ' ')).ToList();
+        return text.Count > 0 && text.All(s => !s.Any(IsHorizontal));
     }
 
     /// <summary>글자마다 표시 위치.</summary>

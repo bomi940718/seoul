@@ -1,4 +1,4 @@
-/* 입구 화면(처음·건축주·중개사)과 판정 카드. 대부분 휴대폰으로 본다 — 좁은 화면이 기본이다. */
+/* 입구 화면(처음·건축주·중개사)과 판정 카드·체크리스트. 지금은 PC 폭이 기본(11-24 사용자: "모바일 버전 아니잖아") — 휴대폰 마무리는 7단계. */
 :root{
   --bg:#f4f5f7; --panel:#fff; --line:#d5d9e0; --line-soft:#e7eaef;
   --ink:#1c1f24; --muted:#6b7280; --accent:#1c5fd6; --accent-soft:#e8f0fe;
@@ -15,7 +15,7 @@ a{color:var(--accent)}
 .entry-top .who{font-size:13px;color:var(--muted)}
 .back{font-size:13px;text-decoration:none;color:var(--muted);border:1px solid var(--line-soft);border-radius:6px;padding:3px 8px}
 
-.wrap{max-width:760px;margin:0 auto;padding:16px}
+.wrap{max-width:1120px;margin:0 auto;padding:16px}
 
 /* ── 처음 화면: 입구 고르기 ── */
 .home-hero{padding:28px 4px 8px}
@@ -38,8 +38,8 @@ a{color:var(--accent)}
 .work.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:700}
 .field{display:block;margin-bottom:12px}
 .field > span{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
-.field input{width:100%;font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
-.field input:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.field input,.field select{width:100%;font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.field input:focus,.field select:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
 .field .hint{display:block;font-size:12px;color:var(--muted);margin-top:3px}
 .row3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .go{width:100%;font:inherit;font-weight:700;padding:12px;border:0;border-radius:10px;background:var(--accent);color:#fff;cursor:pointer}
@@ -106,3 +106,116 @@ a{color:var(--accent)}
 .soon-box{border:1px dashed var(--line);border-radius:10px;padding:12px 14px;color:var(--muted);font-size:13px;background:#fafbfc}
 .soon-box b{color:var(--ink)}
 .contact{margin:24px 0 8px;padding:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);text-align:center}
+
+/* ── 체크리스트 (cards.js renderChecklist) — 줄마다 한 줄, 결과는 오른쪽 ── */
+.cl-head{border-radius:10px;padding:12px 16px;color:#fff;background:#6b7280}
+.cl-head b{display:block;font-size:17px;letter-spacing:-.3px}
+.cl-head span{font-size:12.5px;opacity:.95}
+.cl-ok{background:var(--ok)} .cl-no{background:var(--no)} .cl-check{background:var(--check)}
+.cl-scroll{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+table.checklist{width:100%;border-collapse:collapse;font-size:14px}
+table.checklist th{background:#f7f8fa;font-size:12px;color:var(--muted);font-weight:600;text-align:left;padding:7px 12px;border-bottom:1px solid var(--line)}
+table.checklist td{padding:9px 12px;border-bottom:1px solid var(--line-soft);white-space:nowrap;vertical-align:middle}
+table.checklist .cl-q{font-weight:600}
+table.checklist .cl-law{font-size:12px;color:var(--muted)}
+table.checklist .cl-r{text-align:right}
+tr.cl-group td{background:#f3f5f8;font-size:12px;font-weight:700;color:#475569;padding:5px 12px}
+tr.cl-row{cursor:pointer}
+tr.cl-row:hover td{background:#fafbfd}
+tr.cl-row.open td{background:var(--accent-soft)}
+tr.cl-row td.cl-q::before{content:"▸ ";color:var(--muted);font-weight:400}
+tr.cl-row.open td.cl-q::before{content:"▾ "}
+tr.cl-soon td{color:#9ca3af}
+tr.cl-detail td{white-space:normal;background:#fbfbfc;font-size:13px;color:#374151;padding:10px 14px 12px 30px}
+.cd-calc{white-space:pre-line}
+.cd-cite{margin-top:6px;color:var(--muted);font-size:12px;white-space:pre-line}
+tr.cl-detail blockquote{margin:6px 0 0;padding:6px 10px;background:#f3f4f6;border-left:3px solid var(--line);white-space:pre-line;font-size:12.5px}
+.cd-arch{margin-top:6px;font-weight:700;color:var(--check)}
+.cd-arch::before{content:"⚠ "}
+.pill{display:inline-block;min-width:52px;text-align:center;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap;background:#eef0f3;color:var(--muted)}
+.pill + .pill{margin-left:4px}
+.pill-small{min-width:0;font-size:11px;padding:2px 7px}
+.pill-ok{background:var(--ok-soft);color:var(--ok)}
+.pill-no{background:var(--no-soft);color:var(--no)}
+.pill-cond{background:var(--cond-soft);color:var(--cond)}
+.pill-sum{background:var(--accent-soft);color:var(--accent)}
+.pill-check{background:var(--check-soft);color:var(--check)}
+.pill-soon{background:#f3f4f6;color:#9ca3af;font-weight:400}
+.pill-na{background:#f3f4f6;color:#6b7280;font-weight:600}
+
+/* 조회 기록 안내(11-25 — 공개 조회는 결과와 함께 남긴다) · 건축사 사이드바에서 연 기록 보기 띠 */
+.save-note{font-size:12px;color:var(--muted);margin:8px 0 0}
+.log-banner{background:#fff7e0;border:1px solid #f0d58a;color:#6b4e00;border-radius:8px;padding:9px 14px;margin:0 0 12px;font-size:13px}
+
+/* ══ 관리자 전용 — 오른쪽 「조회 기록」 사이드바(admin-history.js). 공개 배포 때 이 묶음을 덜어낸다 ══ */
+.top-spacer{flex:1}
+.hist-btn{border:1px solid var(--accent);background:transparent;color:var(--accent);border-radius:6px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer}
+.history{position:fixed;right:0;top:0;bottom:0;width:340px;background:var(--panel);border-left:1px solid var(--line);
+  box-shadow:-2px 0 8px rgba(0,0,0,.05);display:flex;flex-direction:column;z-index:20}
+body.hist-open .entry-top{margin-right:340px}
+body.hist-open .wrap{margin-right:max(16px, calc((100vw - 340px - 1120px) / 2));margin-left:max(16px, calc((100vw - 340px - 1120px) / 2))}
+.hist-head{display:flex;align-items:center;justify-content:space-between;padding:12px 12px 6px;font-size:14px}
+.hist-close{border:0;background:transparent;font-size:18px;line-height:1;cursor:pointer;color:var(--muted)}
+.hist-tabs{display:flex;gap:2px;margin:0 12px 8px;background:#eceff3;padding:2px;border-radius:7px}
+.hist-tab{flex:1;border:0;background:transparent;padding:5px 8px;border-radius:5px;cursor:pointer;font:inherit;font-size:12.5px;color:var(--muted)}
+.hist-tab.active{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.hist-search{margin:0 12px 6px;padding:6px 9px;border:1px solid var(--line);border-radius:6px;font:inherit;font-size:12.5px}
+.hist-list{flex:1;overflow:auto;padding:0 6px 10px}
+.hist-day{font-size:11.5px;color:var(--muted);font-weight:600;padding:10px 8px 3px}
+.hist-item{display:block;width:100%;text-align:left;border:0;background:transparent;padding:7px 8px;border-radius:6px;cursor:pointer;font:inherit}
+.hist-item:hover{background:#f2f5fa}
+.hist-item.current{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+.hist-addr{font-size:13px;font-weight:600;line-height:1.35}
+.hist-sub{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.4}
+.hist-line{font-size:11.5px;color:#374151;margin-top:2px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist-empty{padding:12px 8px;font-size:12.5px;color:var(--muted)}
+.hist-foot{font-size:11px;color:var(--muted);padding:6px 12px 9px;border-top:1px solid var(--line-soft);line-height:1.45;word-break:break-all}
+
+/* 체크리스트 칸 폭 고정(11-25) — 항목이 늘어 "이 건물" 글이 길어도 결과 칸이 화면 밖으로 밀리지 않게.
+   한 줄을 지키고(사용자: "두 줄이 나오지 않게") 넘치는 글은 "…" — 전체는 줄을 펼치거나 마우스를 올리면 보인다. */
+table.checklist{table-layout:fixed}
+table.checklist col.c-q{width:220px}
+table.checklist col.c-law{width:230px}
+table.checklist col.c-r{width:250px}
+table.checklist td.cl-me,table.checklist td.cl-law,table.checklist td.cl-q{overflow:hidden;text-overflow:ellipsis}
+
+/* ── 건축주 질의(6단계 6-E) ── */
+.ask h2 small{font-weight:500;color:var(--muted,#6b7280);font-size:13px}
+.ask-note{font-size:12.5px;color:#6b7280;margin:4px 0 8px}
+.ask textarea{width:100%;box-sizing:border-box;font:inherit;font-size:14px;padding:8px 10px;border:1px solid #d6dbe3;border-radius:8px;resize:vertical}
+.ask .go{margin-top:8px}
+.ask-list{margin-top:12px}
+.ask-item{border-top:1px solid #e5e8ee;padding:10px 0}
+.ask-q{font-weight:600;margin-bottom:6px}
+.ask-a{white-space:pre-wrap;font-size:13.5px;line-height:1.65;color:#1f2937}
+.ask-a.wait{color:#9ca3af}
+.ask-a.held{color:#b45309}
+
+/* ── 휴대폰(7단계 7-A) — 체크리스트 표를 줄마다 블록으로: 1줄 확인할 것 + 결과, 2줄 이 건물, 3줄 근거 ── */
+@media (max-width:720px){
+  .cl-scroll{overflow:visible}
+  table.checklist,table.checklist tbody,table.checklist tr,table.checklist td{display:block;width:auto}
+  table.checklist colgroup,table.checklist thead{display:none}
+  table.checklist tr.cl-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"q r" "me me" "law law";
+    column-gap:8px;padding:10px 12px;border-bottom:1px solid var(--line-soft)}
+  table.checklist tr.cl-row td{padding:0;border:0;background:none}
+  table.checklist td.cl-q{grid-area:q;white-space:normal;overflow:visible;line-height:1.4}
+  table.checklist td.cl-r{grid-area:r;text-align:right;align-self:start}
+  table.checklist td.cl-r .pill{min-width:0}
+  table.checklist td.cl-r .pill + .pill{display:block;margin:3px 0 0 auto;width:max-content}
+  table.checklist td.cl-me{grid-area:me;white-space:normal;margin-top:3px;font-size:13px;color:#374151;line-height:1.45;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  table.checklist td.cl-law{grid-area:law;white-space:nowrap;margin-top:2px;font-size:11.5px}
+  tr.cl-row.open td.cl-me{-webkit-line-clamp:unset;display:block}
+  tr.cl-row.open{background:var(--accent-soft)}
+  tr.cl-row.open td{background:none}
+  tr.cl-group td{padding:6px 12px}
+  tr.cl-detail td{padding:8px 12px 12px;border-bottom:1px solid var(--line-soft)}
+  .row3-long{grid-template-columns:1fr}   /* 이름이 긴 세 칸(층수·건축면적)만 — 동·층·호는 셋 그대로 */
+  .cl-head b{font-size:16px}
+}
+
+/* ── 연락처(7단계) ── */
+.contact .ct-name{font-weight:700;color:var(--ink);font-size:14px;margin-bottom:4px}
+.contact .ct-lines{line-height:1.8}
+.contact a{color:inherit;text-decoration:none;border-bottom:1px dotted #b6bcc6}

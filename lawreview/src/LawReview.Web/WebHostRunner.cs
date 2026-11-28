@@ -56,7 +56,13 @@ public static class WebHostRunner
             ? new PhysicalFileProvider(Path.GetFullPath(dir))
             : new ManifestEmbeddedFileProvider(Assembly.GetExecutingAssembly(), "wwwroot");
         app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
-        app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+        // 화면 파일은 쓸 때마다 서버에 바뀌었는지 묻게 한다(no-cache = 저장은 하되 다시 확인) — 고친 화면이 휴대폰 캐시에
+        // 남아 옛 모양이 보이는 일을 막는다(7단계 — 실측: 고친 entry.css가 브라우저 캐시 때문에 안 보였다). 안 바뀌었으면 304라 가볍다.
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = files,
+            OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache",
+        });
 
         ApiEndpoints.Map(app, publicMode);
 
@@ -66,7 +72,7 @@ public static class WebHostRunner
 
     /// <summary>공개 모드에서 내주지 않는 건축사 화면 파일.</summary>
     private static readonly HashSet<string> ArchitectOnlyFiles = new(StringComparer.OrdinalIgnoreCase)
-        { "/architect.html", "/app.js", "/app.css" };
+        { "/architect.html", "/app.js", "/app.css", "/admin-history.js" };
 
     private static int FindFreePort()
     {

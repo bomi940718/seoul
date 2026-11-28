@@ -15,6 +15,11 @@ public sealed class AppSettings
     public string VworldDomain { get; set; } = "http://localhost";  // VWorld 키 발급 시 등록한 서비스 URL
     /// <summary>공공데이터포털 일반 인증키 (data.go.kr, 무료) — 건축물대장(건축HUB) 조회. 계정당 하나.</summary>
     public string DataGoKrApiKey { get; set; } = "";
+    /// <summary>
+    /// 조회 기록 폴더(NAS) — 건축주·중개사 조회와 건축사 조회 사본을 남긴다(History/QueryLog). 비우면 NAS에 쓰지 않는다.
+    /// 설정 파일에 이 칸이 없던 PC도 기본값으로 시작한다.
+    /// </summary>
+    public string QueryLogRoot { get; set; } = History.QueryLog.DefaultRoot;
 
     /// <summary>판정에 쓰는 Claude 모델의 기본값.</summary>
     public const string DefaultClaudeModel = "claude-sonnet-5-5";

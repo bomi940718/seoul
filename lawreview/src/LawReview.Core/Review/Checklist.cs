@@ -125,6 +125,10 @@ public sealed class LawBasis
     public string? LawId { get; set; }
     public string? Article { get; set; }               // 조문 번호 ("48의2" 형식 지원)
     /// <summary>
+    /// 조문 중 실을 호("17,18") — 정의 조문(시행령 제2조)처럼 긴 조문에서 판정에 쓰는 호만 인용한다. 비우면 조문 전체.
+    /// </summary>
+    public string? Items { get; set; }
+    /// <summary>
     /// 조문 제목 키워드. 조례처럼 지자체마다 조문번호가 다른 경우 번호 대신 사용.
     /// "|"로 여러 개를 줄 수 있다(예: "심의|건축위원회").
     /// </summary>

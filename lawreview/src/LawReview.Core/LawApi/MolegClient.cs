@@ -79,8 +79,24 @@ public sealed partial class MolegClient
     {
         var uri = BuildServiceUri(serialNo, target);
         using var doc = await GetJsonAsync(uri, ct);
-        return ParseLawText(doc.RootElement);
+        var text = ParseLawText(doc.RootElement);
+        // target=law 본문은 마지막으로 공포된 판이라 아직 시행 전인 조문이 섞인다(11-25 실측: 건축법이 2027-02-12 시행분 —
+        // 오늘 시행 중인 2026-11-12 판과 16개 조문이 다름). 시행일이 오늘보다 뒤면 시행 중인 판(eflaw)으로 다시 받는다.
+        if (target == LawTarget.Law && IsNotYetEffective(text.EffectiveDate) && LawIdOf(doc.RootElement) is { } id)
+            return await GetLawTextByIdAsync(id, ct);
+        return text;
     }
+
+    /// <summary>시행일자(yyyyMMdd)가 오늘(한국 시각)보다 뒤인가.</summary>
+    internal static bool IsNotYetEffective(string effectiveDate, DateTime? today = null)
+    {
+        var now = today ?? DateTime.UtcNow.AddHours(9);
+        return effectiveDate.Length == 8 && string.CompareOrdinal(effectiveDate, now.ToString("yyyyMMdd")) > 0;
+    }
+
+    private static string? LawIdOf(JsonElement root) =>
+        root.TryGetProperty("법령", out var body) && body.TryGetProperty("기본정보", out var basic)
+            ? GetString(basic, "법령ID") : null;
 
     /// <summary>
     /// 법령ID(법제처 법령ID, 6자리)로 **현행** 법령 본문을 받는다. 법령ID는 제명이 바뀌어도 그대로다
@@ -92,8 +108,13 @@ public sealed partial class MolegClient
         return ParseLawText(doc.RootElement);
     }
 
+    /// <remarks>
+    /// target=eflaw(시행일 법령)에 ID만 주면 오늘 시행 중인 판이 온다. target=law는 공포된 마지막 판이라
+    /// 시행 예정 조문이 섞인다 — 11-25 점검표(체크리스트 법령 22개)에서 건축법만 달랐다(law 20270212 / eflaw 20261112).
+    /// 응답 모양(기본정보·조문·별표)은 같다.
+    /// </remarks>
     internal Uri BuildLawIdServiceUri(string lawId) =>
-        new($"{BaseUrl}/lawService.do?OC={Uri.EscapeDataString(_oc)}&target=law&type=JSON&ID={Uri.EscapeDataString(lawId)}");
+        new($"{BaseUrl}/lawService.do?OC={Uri.EscapeDataString(_oc)}&target=eflaw&type=JSON&ID={Uri.EscapeDataString(lawId)}");
 
     internal static LawText ParseLawText(JsonElement root)
     {
@@ -101,10 +122,21 @@ public sealed partial class MolegClient
         string effectiveDate = "";
         var articles = new List<Article>();
         var annexes = new List<Annex>();
+        var since = "";
 
         foreach (var container in root.EnumerateObject())
         {
             var body = container.Value;
+
+            // 현행 본문에 실린 부칙 중 가장 이른 공포일 = 마지막 전부개정(또는 제정) 날짜. 그 전의 해석·판례가 인용한
+            // "제N조"는 옛 조문 번호다(건축법은 2008-03-21 전부개정 때 번호가 바뀜) — 참고 해석을 고를 때 쓴다(5-C).
+            if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("부칙", out var sup))
+            {
+                var su = sup.ValueKind == JsonValueKind.Object && sup.TryGetProperty("부칙단위", out var supUnits) ? supUnits : sup;
+                since = EnumerateArrayOrSingle(su).Where(x => x.ValueKind == JsonValueKind.Object)
+                    .Select(x => GetString(x, "부칙공포일자") ?? "").Where(d => d.Length == 8)
+                    .DefaultIfEmpty("").Min() ?? "";
+            }
 
             // 기본정보 키가 target마다 다르다: 법령 "기본정보" / 자치법규 "자치법규기본정보" / 행정규칙 "행정규칙기본정보".
             foreach (var basicKey in new[] { "기본정보", "자치법규기본정보", "행정규칙기본정보" })
@@ -166,7 +198,7 @@ public sealed partial class MolegClient
                 }
             }
         }
-        return new LawText(lawName, effectiveDate, articles, annexes);
+        return new LawText(lawName, effectiveDate, articles, annexes) { BaseDate = since };
     }
 
     /// <summary>법령 조문 (항/호/목 중첩 구조).</summary>
@@ -462,6 +494,9 @@ public sealed record LawSummary(
 public sealed record LawText(
     string Name, string EffectiveDate, IReadOnlyList<Article> Articles, IReadOnlyList<Annex>? Annexes = null)
 {
+    /// <summary>현행 본문 부칙 중 가장 이른 공포일(yyyyMMdd) = 마지막 전부개정·제정일. 모르면 빈 문자열.</summary>
+    public string BaseDate { get; init; } = "";
+
     public Article? FindArticle(string articleNo) =>
         Articles.FirstOrDefault(a => a.Number.TrimStart('0') == articleNo.TrimStart('0'));
 

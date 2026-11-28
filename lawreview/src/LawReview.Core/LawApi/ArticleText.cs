@@ -56,6 +56,31 @@ public static class ArticleText
     public static IReadOnlyList<string> Clauses(string paragraph) =>
         Split(paragraph ?? "", n => $"{n}.");
 
+    /// <summary>
+    /// 줄바꿈된 법령 조문에서 머리글(첫 호 앞)과 고른 호만 남긴다 — 정의 조문(시행령 제2조)을 통째로 싣지 않고
+    /// "17. 다중이용 건축물"·"18. 특수구조 건축물"처럼 판정에 쓰는 호만 인용할 때. 호 번호는 "17", "17의2" 형식.
+    /// 고른 호를 하나도 못 찾으면 본문을 그대로 돌려준다(원문을 잃지 않게).
+    /// </summary>
+    public static string KeepItems(string body, IEnumerable<string> items)
+    {
+        var keep = items.Select(i => i.Trim()).Where(i => i.Length > 0).ToHashSet();
+        var lines = (body ?? "").Replace("\r", "").Split('\n');
+        var sb = new System.Text.StringBuilder();
+        string? current = null;
+        var found = false;
+        foreach (var line in lines)
+        {
+            var m = Regex.Match(line, @"^(\d+(?:의\d+)?)\.\s");
+            if (m.Success) current = m.Groups[1].Value;
+            if (current is null || keep.Contains(current))
+            {
+                sb.Append(line).Append('\n');
+                if (current is not null) found = true;
+            }
+        }
+        return found ? sb.ToString().TrimEnd() : body ?? "";
+    }
+
     private const string Ordinals = "가나다라마바사아자차카타파하";
 
     /// <summary>
@@ -175,6 +200,13 @@ public static class ArticleText
         while (i < t.Length)
         {
             var c = t[i];
+            // <개정 2010. 1. 8., 2011. 8. 5.> 같은 태그 안은 그대로 옮긴다 — 띄어 쓴 날짜의 "1."·"8."을 호 머리로 자르지 않게(안양 건축 조례 제5조, 11-26).
+            if (c == '<' && t.IndexOf('>', i) is var close and > 0 && close - i < 400)
+            {
+                sb.Append(t, i, close - i + 1);
+                i = close + 1;
+                continue;
+            }
             string? head = null; var indent = 0;
 
             if (c >= FirstCircled && c <= LastCircled)
@@ -231,6 +263,9 @@ public static class ArticleText
         var s = n.ToString();
         if (string.CompareOrdinal(t, i, s, 0, s.Length) != 0) return false;
         if (At(t, i + s.Length) != closer || !IsBodyStart(t, i + s.Length + 1)) return false;
+        // "사목 1)부터 4)까지", "1)에 따른" — 다른 세목을 가리키는 말이지 머리가 아니다(서울 건축 조례 제7조①2호라목, 11-26).
+        var after = i + s.Length + 1;
+        if (closer == ')' && Regex.IsMatch(t.Length > after ? t[after..Math.Min(t.Length, after + 3)] : "", @"^(부터|까지|에\s?따)")) return false;
         var prev = At(t, i - 1);
         if (char.IsDigit(prev) || prev == '제' || prev == '·' || prev == ',') return false;
         if (prev == '.' && char.IsDigit(At(t, i - 2))) return false;   // 날짜 2026.1.5 — "…한다.1." 은 머리다

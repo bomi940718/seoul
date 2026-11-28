@@ -78,9 +78,37 @@ if (args.Length >= 3 && args[0] == "--checklist-audit")
 }
 
 // --annex-table <파일> <용도>: 별표 원문(텍스트 파일)의 상자 표에서 용도 행을 칸별로 풀어 쓴 결과를 보여 준다(점검용).
+// --sewage-rows <파일>: 오수발생량 고시 별표를 읽은 결과(용도 묶음·값)를 찍는다(점검용).
+if (args.Length >= 2 && args[0] == "--sewage-rows")
+{
+    var sw = SewageRules.Parse(File.ReadAllText(args[1]));
+    foreach (var r in sw?.Rows ?? Array.Empty<SewageRow>())
+        Console.WriteLine($"[{r.No}] {r.Group} :: {r.Names} => " + string.Join(" / ", r.Values.Select(v => $"{v.Rate} (BOD {v.Bod}) {v.Note} | {v.Persons} [{v.PerSqm}, {v.PersonCoef}]")));
+    return 0;
+}
+
+// --annex-rows <파일>: 별표 상자 표를 칸으로 나눈 결과(머리글·행)를 찍는다(점검용).
+if (args.Length >= 2 && args[0] == "--annex-rows")
+{
+    foreach (var t in AnnexTable.Parse(File.ReadAllText(args[1])))
+    {
+        Console.WriteLine($"## 표 [{t.Caption}] 머리글: {string.Join(" | ", t.Headers)}");
+        foreach (var r in t.Rows) Console.WriteLine("  " + string.Join(" | ", r.Select(c => c.Replace("\n", " "))));
+    }
+    return 0;
+}
+
 if (args.Length >= 3 && args[0] == "--annex-table")
 {
     Console.WriteLine(AnnexText.ExcerptForUse(File.ReadAllText(args[1]), args[2]));
+    return 0;
+}
+
+// --hwp-text <파일.hwp> <출력.txt>: HWP 5.0 문서의 글자를 줄 단위로 뽑는다(레퍼런스 서식 대조용).
+if (args.Length >= 3 && args[0] == "--hwp-text")
+{
+    File.WriteAllLines(args[2], HwpTextExtractor.ExtractLines(File.ReadAllBytes(args[1])), new System.Text.UTF8Encoding(false));
+    Console.WriteLine($"저장: {args[2]}");
     return 0;
 }
 
@@ -217,6 +245,84 @@ if (args.Length >= 5 && args[0] == "--dump-annex")
     return 0;
 }
 
+// --dump-article <OC키> <법령ID> <조문…>: 현행 법령(eflaw)의 조문 원문을 그대로 찍는다(점검용). 조문 자리에 "별표N"을 주면 별표 내용.
+//   예) --dump-article OC 002118 34 35 46 별표2
+if (args.Length >= 4 && args[0] == "--dump-article")
+{
+    using var dArtHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+    var dArtLaw = await new MolegClient(dArtHttp, args[1]).GetLawTextByIdAsync(args[2]);
+    Console.WriteLine($"## {dArtLaw.Name} (시행 {dArtLaw.EffectiveDate})");
+    foreach (var no in args.Skip(3))
+    {
+        if (no.StartsWith("별표"))
+        {
+            var an = (dArtLaw.Annexes ?? Array.Empty<Annex>()).FirstOrDefault(a => a.Number == no[2..]);
+            Console.WriteLine($"\n### [별표 {no[2..]}] {an?.Title}\n{an?.Content ?? "(없음)"}");
+            continue;
+        }
+        var art = dArtLaw.FindArticle(no);
+        Console.WriteLine(art is null ? $"\n### 제{no}조 (없음)" : $"\n### 제{art.Number}조({art.Title})\n{art.Body}");
+    }
+    return 0;
+}
+
+// --dump-law-name <OC키> <법령 이름> <조문…>: 이름으로 찾은 법령(이름이 같은 것)의 조문 원문과 법령ID를 찍는다(점검용).
+if (args.Length >= 4 && args[0] == "--dump-law-name")
+{
+    using var lnHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+    var lnMoleg = new MolegClient(lnHttp, args[1]);
+    var lnHits = await lnMoleg.SearchAsync(args[2]);
+    var lnHit = lnHits.FirstOrDefault(h => h.Name.Replace(" ", "") == args[2].Replace(" ", "")) ?? lnHits.FirstOrDefault();
+    if (lnHit is null) { Console.WriteLine("못 찾음"); return 2; }
+    var lnText = await lnMoleg.GetLawTextAsync(lnHit.SerialNo);
+    Console.WriteLine($"## {lnText.Name} (시행 {lnText.EffectiveDate}) 일련번호 {lnHit.SerialNo}");
+    foreach (var no in args.Skip(3))
+    {
+        if (no.StartsWith("별표"))
+        {
+            var an = (lnText.Annexes ?? Array.Empty<Annex>()).FirstOrDefault(a => a.Number == no[2..]);
+            Console.WriteLine($"\n### [별표 {no[2..]}] {an?.Title}\n{an?.Content ?? "(없음)"}");
+            continue;
+        }
+        var art = lnText.FindArticle(no);
+        Console.WriteLine(art is null ? $"\n### 제{no}조 (없음)" : $"\n### 제{art.Number}조({art.Title})\n{art.Body}");
+    }
+    return 0;
+}
+
+// --site-zones <OC키> <지역·지구…>: 「해당 지번 관련 주요 법규」의 다른 법령 지역·지구 행만 만든다(AI 없이, 점검용 — 5-B).
+//   예) --site-zones OC 대공방어협조구역 과밀억제권역 가축사육제한구역 지구단위계획구역
+if (args.Length >= 3 && args[0] == "--site-zones")
+{
+    using var szHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+    var szEngine = new ReviewEngine(new MolegClient(szHttp, args[1]), new OfflineJudgmentProvider()) { WithInterpretations = false };
+    var szItem = new ChecklistItem { Id = "site-check", Title = "(점검)", Section = "해당 지번 관련 주요 법규", Judgment = JudgmentType.Manual };
+    var szResult = await szEngine.RunAsync(new ProjectInput { UseZones = args.Skip(2).ToList() }, new List<ChecklistItem> { szItem });
+    foreach (var r in szResult.Rows.Where(r => r.Item.Id != "site-check"))
+    {
+        Console.WriteLine($"\n## {r.Item.Title} — {r.Applicability}\n{r.Reason}");
+        foreach (var c in r.Citations)
+            Console.WriteLine($"  [{c.LawName} 제{c.ArticleNo}조 {c.Title}] {(c.Body.Length > 160 ? c.Body[..160].Replace("\n", " ") + " …" : c.Body.Replace("\n", " "))}");
+    }
+    return 0;
+}
+
+// --dump-admrul <OC키> <행정규칙 이름>: 행정규칙(고시·훈령) 검색 결과와 첫 결과의 본문·별표 목록을 찍는다(점검용).
+if (args.Length >= 3 && args[0] == "--dump-admrul")
+{
+    using var arHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+    var arMoleg = new MolegClient(arHttp, args[1]);
+    var hits = await arMoleg.SearchAsync(args[2], LawTarget.AdminRule);
+    foreach (var h in hits.Take(10)) Console.WriteLine($"- {h.Name} | {h.SerialNo} | {h.Department}");
+    if (hits.Count == 0) return 2;
+    var arText = await arMoleg.GetLawTextAsync(hits[0].SerialNo, LawTarget.AdminRule);
+    Console.WriteLine($"\n## {arText.Name} (시행 {arText.EffectiveDate})");
+    foreach (var a in arText.Articles) Console.WriteLine($"\n### 제{a.Number}조({a.Title})\n{a.Body}");
+    foreach (var an in arText.Annexes ?? Array.Empty<Annex>())
+        Console.WriteLine($"\n### [별표 {an.Number}] {an.Title} — 글자 {an.Content.Length} · {an.Link}\n{an.Content}");
+    return 0;
+}
+
 // --dump-linked <OC키> <법령ID:조문> <지자체> [글자수]: 모법 조문을 받은 그 지자체 조례 조문(법제처 연계)의 본문을 보여 준다(점검용).
 //   예) --dump-linked OC 009419:84 울산광역시
 if (args.Length >= 4 && args[0] == "--dump-linked")
@@ -296,7 +402,19 @@ if (string.IsNullOrWhiteSpace(oc))
     Console.Error.WriteLine("법제처 OC 키가 필요합니다: dotnet run --project src/LawReview.Cli -- <OC키> [출력.docx]");
     return 1;
 }
+// 모르는 명령(--로 시작)을 OC 키로 받아 검토를 돌리면 둘째 인수 자리의 파일을 검토서로 덮어쓴다
+// (11-23 레퍼런스 HWP를 덮어쓴 사고). 명령 이름이 틀렸거나, 출력이 .docx가 아니거나, 이미 있는 다른 파일이면 멈춘다.
+if (oc.StartsWith("--"))
+{
+    Console.Error.WriteLine($"모르는 명령입니다: {oc} (이 실행 파일에 없는 명령이면 다시 빌드하세요)");
+    return 1;
+}
 var outPath = args.Length > 1 ? args[1] : Path.Combine(Environment.CurrentDirectory, "검토서_둔곡_검증.docx");
+if (!outPath.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))
+{
+    Console.Error.WriteLine($"출력 파일은 .docx여야 합니다: {outPath}");
+    return 1;
+}
 
 var project = new ProjectInput
 {

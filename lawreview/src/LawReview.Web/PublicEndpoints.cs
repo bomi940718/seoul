@@ -1,6 +1,9 @@
 using System.Text.Json;
 using LawReview.Core;
+using LawReview.Core.Ai;
+using LawReview.Core.LawApi;
 using LawReview.Core.Entry;
+using LawReview.Core.History;
 using LawReview.Core.LandUse;
 using LawReview.Core.Review;
 using Microsoft.AspNetCore.Builder;
@@ -19,24 +22,145 @@ public static class PublicEndpoints
     {
         app.MapPost("/api/public/check", (PublicCheckDto dto) => CheckAsync(dto));
         UseEndpoints.Map(app);
+
+        // 건축주 질의(6단계 6-E) — 주소 하나에 5회. 근거는 그 주소 확인 결과에 실린 원문뿐(인용 대조).
+        app.MapGet("/api/public/ask/quota", (string address) =>
+            Results.Ok(new { max = ProjectQuestions.MaxPerAddress, used = QuestionQuota.Shared.Used(address) }));
+        app.MapPost("/api/public/ask", (AskDto dto) => AskAsync(dto));
     }
 
+    private static async Task<IResult> AskAsync(AskDto dto)
+    {
+        var address = (dto.Address ?? "").Trim();
+        var question = (dto.Question ?? "").Trim();
+        var max = ProjectQuestions.MaxPerAddress;
+        if (address.Length == 0 || dto.Cards is not { Count: > 0 })
+            return Results.Ok(new { ok = false, message = "먼저 주소로 확인하기를 눌러 결과를 받으세요.", used = 0, max });
+        if (question.Length < 2 || question.Length > 500)
+            return Results.Ok(new { ok = false, message = "질문은 2자 이상 500자 이하로 적어 주세요.", used = QuestionQuota.Shared.Used(address), max });
+        var used = QuestionQuota.Shared.Used(address);
+        if (used >= max)
+            return Results.Ok(new { ok = false, message = $"이 주소의 질문 {max}회를 모두 쓰셨습니다 — 건축사에게 문의하세요.", used, max });
+        var s = AppSettings.Load();
+        if (s.ClaudeApiKey.Length == 0)
+            return Results.Ok(new { ok = false, message = "질문 기능이 아직 켜지지 않았습니다.", used, max });
+
+        // 결과(판정·산정) = 우리 확인 결과, 근거 = 법령·위치, 원문 = 카드의 원문 발췌만 — 「인용」 대조는 원문 줄로만 한다.
+        var sources = dto.Cards.Select(c => new QuestionSource(c.Title ?? "",
+            string.Join(" / ", new[] { c.Result, c.Verdict, c.Calc }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()).Distinct()),
+            string.Join(" · ", new[] { c.Law, c.Basis }.Where(x => !string.IsNullOrWhiteSpace(x))),
+            (c.Excerpt ?? "").Trim())).ToList();
+        QuestionAnswer a;
+        try
+        {
+            a = await ProjectQuestions.AskAsync(ApiEndpoints.Http, s.ClaudeApiKey, s.ClaudeModel, address, (dto.Work ?? "").Trim(), sources, question);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            a = new QuestionAnswer(false, "", "답을 만들지 못했습니다 — 잠시 뒤 다시 물어보세요. (횟수는 줄지 않았습니다)", Array.Empty<string>());
+        }
+        if (a.Ok) used = QuestionQuota.Shared.Add(address);
+        LogQuestion(dto, address, question, a, used);
+        return Results.Ok(new { ok = a.Ok, answer = a.Text, message = a.Message, used, max });
+    }
+
+    /// <summary>질문과 답(보여 주지 않은 답도 사유와 함께)을 공개 조회 기록에 남긴다 — 문의 응대용.</summary>
+    private static void LogQuestion(AskDto dto, string address, string question, QuestionAnswer a, int used)
+    {
+        try
+        {
+            var at = DateTime.Now;
+            var q = new PublicQuery(QueryLog.NewId(at, "owner"), at, "owner", "질의", address, address, "", "", "", "", "",
+                $"질의 {used}/{ProjectQuestions.MaxPerAddress}: {(question.Length > 40 ? question[..40] + "…" : question)}{(a.Ok ? "" : " — 답 보류")}");
+            var json = JsonSerializer.Serialize(new
+            {
+                id = q.Id, at = at.ToString("yyyy-MM-dd HH:mm:ss"), entry = "owner", who = "건축주 질의",
+                address, work = dto.Work, question, ok = a.Ok, answer = a.Text, message = a.Message, unverified = a.Unverified,
+            }, QueryLog.JsonOptions);
+            QueryLog.Shared.Enqueue(PublicQueries.Writes(q, json));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or JsonException)
+        {
+            // 기록이 실패해도 답은 나가야 한다.
+        }
+    }
+
+    /// <summary>
+    /// 조회하고, 주소를 넣은 조회는 결과와 함께 기록한다(11-25 사용자 지시 — 문의 응대·관심 지역 파악).
+    /// 실패한 조회(주소를 못 찾음 등)도 남긴다 — 무엇을 찾으려 했는지가 문의 때 필요하다.
+    /// </summary>
     private static async Task<IResult> CheckAsync(PublicCheckDto dto)
+    {
+        var at = DateTime.Now;
+        var (body, refined) = await RunCheckAsync(dto);
+        if (!string.IsNullOrWhiteSpace(dto.Address))
+            LogQuery(dto, at, body, refined);
+        return Results.Ok(body.ToResponse());
+    }
+
+    private sealed record CheckBody(bool Ok, string? Message, object? Data, IReadOnlyList<JudgmentCard>? Cards = null)
+    {
+        public object ToResponse() => Data ?? new { ok = false, message = Message };
+    }
+
+    private static void LogQuery(PublicCheckDto dto, DateTime at, CheckBody body, string refined)
+    {
+        try
+        {
+            var entry = dto.Entry is "agent" or "owner" ? dto.Entry : "unknown";
+            var work = dto.Entry == "agent" ? "용도변경" : (dto.Work ?? "").Trim();
+            var q = new PublicQuery(QueryLog.NewId(at, entry), at, entry, work, dto.Address!.Trim(), refined,
+                (dto.Dong ?? "").Trim(), (dto.Floor ?? "").Trim(), (dto.Ho ?? "").Trim(),
+                (dto.Use ?? "").Trim(), dto.Area is > 0 ? dto.Area.Value.ToString("0.##") : "",
+                body.Ok ? Outcome(body.Cards) : "조회 실패: " + body.Message);
+            var json = JsonSerializer.Serialize(new
+            {
+                id = q.Id,
+                at = at.ToString("yyyy-MM-dd HH:mm:ss"),
+                entry,
+                who = q.Who,
+                input = dto,
+                response = body.ToResponse(),
+            }, QueryLog.JsonOptions);
+            QueryLog.Shared.Enqueue(PublicQueries.Writes(q, json));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or JsonException)
+        {
+            // 기록이 실패해도 조회 응답은 나가야 한다.
+        }
+    }
+
+    /// <summary>목록 CSV의 "결과" 칸 — 용도 분류 · 용도지역 · 절차 · 건축사 확인 건수. 카드에 적힌 것만 옮긴다.</summary>
+    internal static string Outcome(IReadOnlyList<JudgmentCard>? cards)
+    {
+        if (cards is null) return "";
+        var parts = new List<string>();
+        if (cards.FirstOrDefault(c => c.Id == "use") is { } use) parts.Add(use.Status == CardStatus.분류 ? use.Verdict : "용도 분류 " + use.Status);
+        if (cards.FirstOrDefault(c => c.Id == "zone") is { } zone) parts.Add("용도지역 " + zone.Status);
+        if (cards.FirstOrDefault(c => c.Id == "procedure") is { } proc) parts.Add(proc.Verdict.Length > 0 ? proc.Verdict : proc.Status);
+        var arch = cards.Count(c => c.NeedsArchitect && c.Status != CardStatus.준비중);
+        if (arch > 0) parts.Add($"건축사 확인 {arch}건");
+        return string.Join(" · ", parts);
+    }
+
+    private static async Task<(CheckBody Body, string Refined)> RunCheckAsync(PublicCheckDto dto)
     {
         var s = AppSettings.Load();
         if (s.VworldApiKey.Length == 0 || s.MolegApiKey.Length == 0)
-            return Fail("서버 설정이 아직 끝나지 않았습니다. 건축사에게 문의하세요.");
+            return (Fail("서버 설정이 아직 끝나지 않았습니다. 건축사에게 문의하세요."), "");
 
         // 중개사 입구는 용도변경만 한다.
         var work = EntryCards.ParseWork(dto.Entry == "agent" ? "용도변경" : dto.Work);
-        if (work is null) return Fail("공사 종류(신축 · 증축 · 용도변경)를 고르세요.");
-        if (string.IsNullOrWhiteSpace(dto.Address)) return Fail("주소를 넣으세요(지번·도로명 모두 됩니다).");
+        if (work is null) return (Fail("공사 종류(신축 · 증축 · 용도변경)를 고르세요."), "");
+        if (string.IsNullOrWhiteSpace(dto.Address)) return (Fail("주소를 넣으세요(지번·도로명 모두 됩니다)."), "");
 
+        var refined = "";
         try
         {
             var index = await new VworldClient(ApiEndpoints.Http, s.VworldApiKey, s.VworldDomain)
                 .GetLandUseIndexAsync(dto.Address.Trim());
-            if (index is null) return Fail("주소를 찾지 못했습니다. 표기를 확인하세요.");
+            if (index is null) return (Fail("주소를 찾지 못했습니다. 표기를 확인하세요."), "");
+            refined = index.RefinedAddress ?? "";
 
             var use = (dto.Use ?? "").Trim();
             var area = dto.Area is > 0 ? dto.Area : null;
@@ -65,10 +189,35 @@ public static class PublicEndpoints
             if (classification?.Result?.ClassName is { } cls && cls != parkingUse)
                 parking = await ApiEndpoints.ResolveParkingStandardAsync(s, index.Province, index.City, cls);
 
-            var facts = new EntryFacts(work.Value, use, area, index.Area, index.Zones,
-                rulesTask.Result, limitsTask.Result, register, parking, classification);
+            // 용도변경 절차(4-B) — 지금 용도는 대장 층별 개요의 해당 칸(동·층), 시설군은 시행령 제14조 원문.
+            var changeRules = work == EntryWork.용도변경 ? await UseEndpoints.ChangeRulesAsync(s) : null;
+            var before = changeRules is not null && catalog is not null
+                ? unit.Select(u => u.Use).Where(u => !string.IsNullOrWhiteSpace(u)).Distinct()
+                    .Select(u => UseChangeRules.ReadRegisterUse(catalog, u)).ToList()
+                : null;
+            var sunlight = work == EntryWork.용도변경 ? null : await UseEndpoints.SunlightTextAsync(s);
+            var accessibility = await UseEndpoints.AccessibilityAsync(s);
+            // 절차 줄 원문(건축법 제23조 · 시행규칙 제12조의2 · 건축물관리법 제30조·제31조) — 12시간 보관된 것을 쓴다.
+            var texts = ProcedureTexts.From(await UseEndpoints.LawAsync(s, ProcedureTexts.ActId),
+                await UseEndpoints.LawAsync(s, ProcedureTexts.RuleId), await UseEndpoints.LawAsync(s, ProcedureTexts.ManageActId));
 
-            return Results.Ok(new
+            var (sewage, sewerText) = await UseEndpoints.SewageAsync(s);
+            // 용도변경·증축 주차(주차장법 시행령 제6조④ · 별표 1 비고 5·7) — 변경 전 용도(대장 칸의 호)의 설치기준도 찾는다.
+            var parkingChange = work == EntryWork.신축 ? null
+                : ParkingChangeRules.Parse(await UseEndpoints.LawAsync(s, ParkingRatioResolver.ParkingDecreeId));
+            var beforeClasses = before?.SelectMany(b => b.Classes).Select(c => c.Name).Distinct().ToList();
+            var parkingBefore = beforeClasses is { Count: 1 }
+                ? await ApiEndpoints.ResolveParkingStandardAsync(s, index.Province, index.City, beforeClasses[0]) : null;
+            var violation = dto.Violation is "있음" or "없음" ? dto.Violation : null;
+            var facts = new EntryFacts(work.Value, use, area, index.Area, index.Zones,
+                rulesTask.Result, limitsTask.Result, register, parking, classification, changeRules, before, sunlight, accessibility,
+                dto.Floors is > 0 ? dto.Floors : null, dto.BuildingArea is > 0 ? dto.BuildingArea : null, texts,
+                await UseEndpoints.FireAsync(s), dto.Dong, dto.FloorsBelow is >= 0 ? dto.FloorsBelow : null, sewage, sewerText,
+                parkingBefore, parkingChange, violation);
+
+            // 요약 검토서 항목·소방·인증(엔진, AI 없이) — 건축사 검토서와 같은 항목·같은 원문 기준(11-25 사용자: "요약 법규에 들어가는 건 다 있어야").
+            var cards = EngineCards.Merge(EntryCards.Build(facts), await EngineRowsAsync(s, facts, index.RefinedAddress ?? "", index.Province, index.City, dto));
+            return (new CheckBody(true, null, new
             {
                 ok = true,
                 work = work.Value.ToString(),
@@ -91,16 +240,49 @@ public static class PublicEndpoints
                 registerError,
                 unit = unit.Select(f => new { f.DongName, f.Label, f.Use, f.Area }),
                 classification = classification is null ? null : UseEndpoints.DecisionDto(classification),
-                cards = EntryCards.Build(facts),
-            });
+                cards,
+            }, cards), refined);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException or TaskCanceledException)
         {
-            return Fail("조회 중 문제가 생겼습니다. 잠시 뒤 다시 해 보세요.");
+            return (Fail("조회 중 문제가 생겼습니다. 잠시 뒤 다시 해 보세요."), refined);
         }
     }
 
-    private static IResult Fail(string message) => Results.Ok(new { ok = false, message });
+    private static CheckBody Fail(string message) => new(false, message, null);
+
+    // 요청마다 같은 법령·조례를 다시 받지 않게 함께 쓴다(12시간 뒤 새로).
+    private static ReviewCache _engineCache = new();
+
+    /// <summary>
+    /// 건축사 검토 엔진을 AI 없이 돌려 요약 검토서 항목·소방·인증 줄을 만든다(<see cref="EngineCards"/>).
+    /// 엔진이 실패해도 입구 카드는 나가야 하므로 빈 목록을 돌려준다.
+    /// </summary>
+    private static async Task<IReadOnlyList<JudgmentCard>> EngineRowsAsync(AppSettings s, EntryFacts f, string address,
+        string province, string city, PublicCheckDto dto)
+    {
+        if (_engineCache.Expired) _engineCache = new ReviewCache();
+        var all = ChecklistLoader.LoadDefault();
+        var pick = EngineCards.Items
+            .Select(x => (Item: all.FirstOrDefault(i => i.Id == x.Id), x.Group))
+            .Where(x => x.Item is not null).ToList();
+        var project = EngineCards.ToProject(f, address, province, city, dto.Floors, dto.BuildingArea);
+        // AI 대신 원문 규칙 판정 — 숫자·용도 목록으로 정해지는 항목은 결론을 내고, 규칙이 없는 항목만 건축사 확인으로 남는다(11-26).
+        var catalog = await UseEndpoints.CatalogAsync(s);
+        var judge = new RuleJudge(EngineCards.RuleFactsOf(f, dto.Floors, dto.BuildingArea,
+            catalog?.Classes.Select(c => c.Name) ?? Array.Empty<string>()));
+        var engine = new ReviewEngine(new MolegClient(ApiEndpoints.Http, s.MolegApiKey), judge,
+            shared: _engineCache) { WithInterpretations = false, WithSiteZones = false };
+        try
+        {
+            var result = await engine.RunAsync(project, pick.Select(p => p.Item!).ToList());
+            return result.Rows.Select(r => EngineCards.FromRow(r, pick.First(p => p.Item!.Id == r.Item.Id).Group)).ToList();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException or TaskCanceledException)
+        {
+            return Array.Empty<JudgmentCard>();
+        }
+    }
 
     /// <summary>
     /// 대장의 다른 칸 중 같은 업종(층별 용도에 그 낱말이 든 것) — 합산하면 용도가 바뀌는지 알리는 데 쓴다(비고 제2호).
@@ -120,6 +302,12 @@ public static class PublicEndpoints
 /// <summary>
 /// 공개 입구 요청. Entry = agent(중개사) | owner(건축주). 동·층·호는 용도변경에서 대장의 해당 칸을 찾는 데 쓴다.
 /// UseId는 용도 목록에서 고른 목("3-나"). 없으면 Use(낱말)로 원문에서 찾는다.
+/// Violation은 중개사가 대장 발급본을 보고 고른 위반건축물 표시("있음"·"없음", 모르면 비움) — 공개 조회 자료에는 없다.
 /// </summary>
 public sealed record PublicCheckDto(string? Entry, string? Work, string? Address, string? Dong, string? Floor, string? Ho,
-    string? Use, double? Area, string? UseId = null);
+    string? Use, double? Area, string? UseId = null, int? Floors = null, double? BuildingArea = null, int? FloorsBelow = null,
+    string? Violation = null);
+
+/// <summary>건축주 질의(6-E) — 주소와 질문, 그 주소 확인 결과 줄(화면에 보인 그대로).</summary>
+public sealed record AskDto(string? Address, string? Work, string? Question, List<AskCard>? Cards);
+public sealed record AskCard(string? Title, string? Result, string? Verdict, string? Calc, string? Basis, string? Excerpt, string? Law);

@@ -330,9 +330,20 @@ public sealed record SetbackRule(SetbackSide Side, string Label, string Target, 
     /// </summary>
     /// 항목의 <b>첫머리</b>로만 판단한다 — "공동주택(…스프링클러나 그 밖에 이와 비슷한…)"처럼
     /// 본문 중간에 "그 밖에"가 들어간 행을 포괄 행으로 오인하면 엉뚱한 기준이 붙는다.
-    public bool IsCatchAll =>
-        Target.StartsWith("그 밖") || Target.StartsWith("그밖") || Target.StartsWith("기타")
-        || Target.EndsWith("모든 건축물");
+    public bool IsCatchAll => CatchAllTarget(Target);
+
+    /// <summary>
+    /// 항목명이 포괄 행인가. 원문 칸의 띄어쓰기가 두 칸인 경우가 있다(안양 [별표 3] 인접대지경계선 "바. 그  밖의 건축물" — 11-26 확인) —
+    /// 띄어쓰기를 한 칸으로 고른 뒤 본다.
+    /// </summary>
+    public static bool CatchAllTarget(string target)
+    {
+        var t = System.Text.RegularExpressions.Regex.Replace(target ?? "", @"\s+", " ").Trim();
+        return t.StartsWith("그 밖") || t.StartsWith("그밖") || t.StartsWith("기타") || t.EndsWith("모든 건축물");
+    }
+
+    /// <summary>인용 본문 한 줄 — "건축선 마. 그 밖의 건축물 → …". 축(건축선·인접대지경계선)을 앞에 붙여 두 축의 행을 가른다.</summary>
+    public string CitationLine => $"{(Side == SetbackSide.건축선 ? "건축선" : "인접대지경계선")} {Text}";
 }
 
 /// <summary>대지 안의 공지 기준 조회 결과. 못 찾으면 Rules가 비어 있다.</summary>

@@ -87,7 +87,7 @@ public class ZoneUseResolverTests
     [Fact]
     public void 조례로_허용할_수_있지만_조례에_없으면_불허()
     {
-        var j = ZoneUseResolver.Judge(Rules2General(), "단란주점");
+        var j = ZoneUseResolver.Judge(Rules2General(), "단란주점", "4");   // 호는 부르는 쪽이 별표 1 원문에서(UseCatalog)
         Assert.Equal("불허", j.Verdict);
     }
 
@@ -140,8 +140,9 @@ public class ZoneUseResolverTests
         Assert.False(r.Permissive);
         Assert.Equal("불허", ZoneUseResolver.Judge(r, "운수시설").Verdict);
         Assert.Equal("서울특별시 도시계획 조례 별표 7 제2호", ZoneUseResolver.Judge(r, "운수시설").Citation);
-        Assert.Equal("불허", ZoneUseResolver.Judge(r, "단란주점").Verdict);
-        Assert.Equal("허용", ZoneUseResolver.Judge(r, "일반음식점").Verdict);
+        Assert.Equal("불허", ZoneUseResolver.Judge(r, "단란주점", "4").Verdict);
+        Assert.Equal("허용", ZoneUseResolver.Judge(r, "일반음식점", "4").Verdict);
+        Assert.Equal("확인 필요", ZoneUseResolver.Judge(r, "일반음식점").Verdict);   // 호를 모르면 정하지 않는다
         // 제2종근린 중 단란주점만 금지 — 세부를 모르면 단정하지 않는다
         Assert.Equal("조건부 허용", ZoneUseResolver.Judge(r, "제2종근린생활시설").Verdict);
         Assert.Equal("허용", ZoneUseResolver.Judge(r, "위험물저장및처리시설(주유소)").Verdict);

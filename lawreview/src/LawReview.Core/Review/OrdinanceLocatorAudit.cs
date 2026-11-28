@@ -18,6 +18,10 @@ public static class OrdinanceLocatorAudit
     public static readonly string[] Items =
         { "건폐율", "용적률", "주차 설치기준", "조경", "공개공지", "일조", "대지 안의 공지", "건축위원회 심의", "친환경 주차" };
 
+    // 체크리스트(standard.json) "deliberation" 항목의 조례 찾기 낱말과 같다.
+    private const string DeliberationTitle = "심의사항|심의대상";
+    private const string DeliberationBody = "심의사항|제5조의5제1항제8호|건축조례로 정하는";
+
     /// <summary>표에 쓰는 용도지역 — 거의 모든 시·군 조례에 있는 것.</summary>
     private static readonly string[] SampleZones = { "제2종일반주거지역" };
 
@@ -64,8 +68,8 @@ public static class OrdinanceLocatorAudit
             setback);
 
         var com = await First(locator, ParentArticles.Committee, a, null, "건축", ct);
-        cells["건축위원회 심의"] = Compare(bOld is null ? "" : Arts(bOld, ReviewEngine.PickOrdinanceArticles(bOld, null, "심의|건축위원회", "심의사항")),
-            com is null ? "" : Arts(com.Text, ReviewEngine.PickOrdinanceArticles(com.Text, com.Linked, "심의|건축위원회", "심의사항")), com);
+        cells["건축위원회 심의"] = Compare(bOld is null ? "" : Arts(bOld, ReviewEngine.PickOrdinanceArticles(bOld, null, DeliberationTitle, DeliberationBody)),
+            com is null ? "" : Arts(com.Text, ReviewEngine.PickOrdinanceArticles(com.Text, com.Linked, DeliberationTitle, DeliberationBody)), com);
 
         // ── 친환경 주차 (시·도 조례)
         var p = (province ?? "").Trim();

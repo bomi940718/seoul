@@ -253,3 +253,130 @@ body[data-mode="신축"] .col-delta{display:none}
 .use-hint{font-size:12px;color:#374151;margin-top:3px;padding:3px 6px;background:#f2f6fd;border-radius:4px;line-height:1.5}
 .use-hint.warn{background:#fff4d6;color:#6b4500}
 .use-hint .muted{color:#6b7280}
+
+/* ── 이전 조회 사이드바 — 본문을 밀어내고(덮지 않고) 오른쪽에 붙는다(11-25 사용자: "관리자 시점이니 우측"). 위·아래 끝은 app.js가 본문에 맞춘다 ── */
+.history{position:fixed;right:0;width:330px;top:92px;bottom:28px;background:var(--panel);border-left:1px solid var(--line);
+  box-shadow:-2px 0 8px rgba(0,0,0,.05);display:flex;flex-direction:column;z-index:20}
+.history[hidden]{display:none}
+body.hist-open main{margin-right:330px}
+.hist-head{display:flex;align-items:center;justify-content:space-between;padding:10px 12px 6px;font-size:14px}
+.hist-close{border:0;background:transparent;font-size:18px;line-height:1;cursor:pointer;color:var(--muted)}
+.hist-tabs{display:flex;gap:2px;margin:0 12px 8px;background:#eceff3;padding:2px;border-radius:7px}
+.hist-tab{flex:1;border:0;background:transparent;padding:5px 8px;border-radius:5px;cursor:pointer;font-family:inherit;font-size:12.5px;color:var(--muted)}
+.hist-tab.active{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.hist-tab[hidden]{display:none}
+.hist-search{margin:0 12px 6px;padding:6px 9px;border:1px solid var(--line);border-radius:6px;font-family:inherit;font-size:12.5px}
+.hist-list{flex:1;overflow:auto;padding:0 6px 10px}
+.hist-day{font-size:11.5px;color:var(--muted);font-weight:600;padding:10px 8px 3px}
+.hist-item{display:block;width:100%;text-align:left;border:0;background:transparent;padding:7px 8px;border-radius:6px;cursor:pointer;font-family:inherit}
+.hist-item:hover{background:#f2f5fa}
+.hist-item.current{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+.hist-addr{font-size:13px;color:var(--ink);font-weight:600;line-height:1.35}
+.hist-sub{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.4}
+.hist-line{font-size:11.5px;color:#374151;margin-top:2px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist-badge{display:inline-block;font-size:10.5px;font-weight:500;padding:0 5px;border-radius:4px;background:#e6f4ea;color:#1e7b34;margin-left:6px;vertical-align:1px}
+.hist-empty{padding:12px 8px;font-size:12.5px}
+.hist-foot{font-size:11px;color:var(--muted);padding:6px 12px 9px;border-top:1px solid var(--line-soft);line-height:1.45;word-break:break-all}
+@media print{.history{display:none!important} body.hist-open main{margin-right:0}}
+
+/* ── 장애인 편의시설 탭(4-C) ── */
+.bf-src{font-size:12.5px;color:var(--muted);margin:0 0 10px;line-height:1.55}
+.bf-art{font-size:12px;color:#4b5563}
+table.doc.bf td{padding:7px 8px;font-size:12.5px;line-height:1.5;vertical-align:top}
+table.doc.bf td.c{text-align:center}
+.bf-sub{font-size:11.5px;color:var(--muted);margin-top:2px}
+.bf-rec{color:#4b5563}
+.bf-wait{padding:14px;color:var(--muted);text-align:center}
+.bf-pill{display:inline-block;padding:1px 9px;border-radius:10px;font-size:12px;font-weight:600}
+.bf-pill.ok{background:#e6f4ea;color:#1e7b34}
+.bf-pill.na{background:#f1f3f5;color:#6b7280}
+.bf-pill.check{background:#f3e8ff;color:#7e22ce}
+.bf-pill.cond{background:#fff4e0;color:#b45309}
+tr.bf-detail td{border-top:0;font-size:11.5px;color:#4b5563;padding-top:0}
+tr.bf-detail blockquote{margin:4px 0 2px;padding:5px 9px;background:#f7f8fa;border-left:3px solid var(--line);white-space:pre-wrap}
+.bf-ref{margin-top:14px;font-size:12.5px}
+.bf-ref summary{cursor:pointer;color:var(--accent);margin-bottom:8px}
+td.bf-gen{padding:6px 8px;font-size:12px;line-height:1.5;white-space:pre-wrap}
+tr.bf-row{cursor:pointer}
+tr.bf-row:hover td{background:#fafbfc}
+.bf-tog{color:var(--muted);font-size:10px}
+
+/* ── 소방시설 탭(4-E) ── */
+.fire-dong{font-size:14px;margin:16px 0 6px}
+.fire-note{font-size:12px;color:#7a4fc0;margin:0 0 6px}
+tr.fire-na td{color:#9ca3af}
+.fire-c{font-size:12px;line-height:1.55;margin:2px 0}
+.fire-c.d1{margin-left:20px}
+.fire-c.d2{margin-left:40px}
+.fire-c b{display:inline-block;width:14px}
+.fire-c.s-충족 > b{color:#1e7b34}
+.fire-c.s-미충족 > b{color:#c0392b}
+.fire-c.s-모름 > b{color:#7a4fc0}
+.fire-c.s-해당없음{color:#9ca3af}
+.fire-why{color:#6b7280}
+
+/* ── 한국건축규정 탭(5단계) ── */
+.kbc-zones{font-size:12.5px;margin:0 0 6px;line-height:1.9}
+.kbc-zones b{margin-right:6px}
+.kbc-zone{display:inline-block;margin:0 10px 0 0}
+.kbc-zone .bf-sub{display:inline;margin-left:2px}
+.kbc-filter{margin:10px 0 4px;display:flex;gap:6px;flex-wrap:wrap}
+.kbc-chip{border:1px solid var(--line);background:#fff;border-radius:14px;padding:3px 12px;font-size:12.5px;cursor:pointer}
+.kbc-chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.bf-pill.done{background:#e8f0fe;color:#1d4ed8}
+.bf-pill.plain{background:#f7f8fa;color:#4b5563;font-weight:500}
+.kbc-article{margin-top:6px}
+
+/* ── 판정 카드(5단계 5-D) — 요약 검토서·인증 의무 줄 아래 펼침 ── */
+.jc-tog{border:0;background:none;color:var(--muted);cursor:pointer;font-size:11px;padding:0 5px 0 0}
+.jc-tog:hover{color:var(--accent)}
+tr.card-row td{background:#fafbfc;padding:10px 14px;border-top:0}
+.jcard{font-size:12.5px;line-height:1.6}
+.jc-line{display:flex;gap:10px;margin:3px 0;align-items:baseline}
+.jc-k{flex:0 0 96px;color:var(--muted);font-weight:600}
+.jc-v{flex:1;white-space:pre-wrap}
+.v-pill{display:inline-block;padding:0 8px;border-radius:9px;font-size:12px;font-weight:600;margin-right:6px;background:#f1f3f5}
+.v-pill.v-적용{background:#e6f4ea;color:#1e7b34}
+.v-pill.v-해당없음{background:#f1f3f5;color:#6b7280}
+.v-pill.v-확인필요{background:#f3e8ff;color:#7e22ce}
+.jc-cites{margin:6px 0 4px 106px}
+.jc-cites summary{cursor:pointer;color:var(--accent)}
+.jc-cites .cite{margin:6px 0}
+.jc-cites .cite-body{white-space:pre-wrap;font-size:12px;color:#374151}
+.jc-refs{white-space:normal}
+.jc-refhead{margin:6px 0 2px}
+.jc-ref{margin:4px 0 6px;padding-left:8px;border-left:3px solid var(--line)}
+.jc-kind{display:inline-block;font-size:11px;font-weight:600;color:#1d4ed8;background:#e8f0fe;border-radius:8px;padding:0 6px;margin-right:4px}
+.jc-ex{font-size:12px;color:#4b5563}
+@media print{.jc-tog{display:none} tr.card-row{display:none}}
+
+/* ── 업무 유형 9종(6-A) ── */
+.modes .mode-sep{display:inline-block;width:1px;height:18px;background:var(--line);margin:0 6px;vertical-align:middle}
+.work-info{max-width:1136px;margin:0 auto 10px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:#fbfcfd;font-size:12.5px;line-height:1.6}
+.work-info:empty{display:none}
+.wi-head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.wi-row{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-top:3px}
+.wi-k{flex:0 0 84px;color:var(--muted);font-weight:600}
+.wi-why{color:#374151}
+.wi-def summary,.wi-q summary{cursor:pointer;color:var(--accent);font-size:12px}
+.wi-def blockquote,.wi-q blockquote{margin:3px 0 6px;padding:5px 9px;background:#f7f8fa;border-left:3px solid var(--line);white-space:pre-wrap;font-size:12px}
+.bf-pill.wi-permit{background:#e8f0fe;color:#1d4ed8}
+.bf-pill.wi-report{background:#e6f4ea;color:#1e7b34}
+.bf-pill.wi-cond{background:#fff4e0;color:#b45309}
+.bf-pill.wi-na{background:#f1f3f5;color:#6b7280}
+.bf-pill.wi-check{background:#f3e8ff;color:#7e22ce}
+@media print{.work-info{display:none}}
+/* 업무 유형 9종으로 모드 단추가 늘어 — 글자가 한 자씩 꺾이지 않게, 넘치면 오른쪽 단추가 다음 줄로 */
+.topbar{flex-wrap:wrap;row-gap:6px}
+.topbar .btn{white-space:nowrap;padding-left:10px;padding-right:10px}
+.topbar{gap:8px}
+.modes .mode{white-space:nowrap;padding:6px 10px}
+
+/* ── 변경 재검토(6-C) ── */
+.change-banner{margin:0 0 10px;padding:8px 12px;border:1px solid #f5d9a8;background:#fffaf0;border-radius:8px;font-size:12.5px;line-height:1.6}
+.change-banner ul{margin:4px 0 0 18px;padding:0}
+.chg-mark{display:inline-block;margin:0 4px 0 0;padding:0 6px;border-radius:8px;font-size:10.5px;font-weight:700;background:#fff4e0;color:#b45309;vertical-align:1px}
+.chg-mark.amend{background:#fde8e8;color:#b91c1c}
+@media print{.change-banner,.chg-mark{display:none!important}}
+.chg-wording{margin-top:4px;color:#6b7280}
+.chg-wording summary{cursor:pointer}

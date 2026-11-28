@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LawReview.Core;
+using LawReview.Core.History;
 using LawReview.Core.LandUse;
 using LawReview.Core.LawApi;
 using LawReview.Core.Models;
@@ -38,6 +39,9 @@ public static class ApiEndpoints
 
         // ══ 여기부터 건축사 전용 ══════════════════════════════════════════
 
+        // 한국건축규정 탭(5단계)
+        CodeEndpoints.Map(app);
+
         // ── 설정 (키 보유 여부만 노출, 값은 내보내지 않는다) ──────────────
         app.MapGet("/api/settings", () =>
         {
@@ -50,6 +54,7 @@ public static class ApiEndpoints
                 hasDataGoKr = s.DataGoKrApiKey.Length > 0,
                 claudeModel = s.ClaudeModel,
                 vworldDomain = s.VworldDomain,
+                queryLogRoot = s.QueryLogRoot,
             });
         });
 
@@ -62,6 +67,7 @@ public static class ApiEndpoints
             if (dto.DataGoKrApiKey is not null) s.DataGoKrApiKey = dto.DataGoKrApiKey.Trim();
             if (!string.IsNullOrWhiteSpace(dto.ClaudeModel)) s.ClaudeModel = dto.ClaudeModel.Trim();
             if (!string.IsNullOrWhiteSpace(dto.VworldDomain)) s.VworldDomain = dto.VworldDomain.Trim();
+            if (dto.QueryLogRoot is not null) s.QueryLogRoot = dto.QueryLogRoot.Trim();   // 비우면 NAS 기록을 끈다
             s.Save();
             return Results.Ok(new { saved = true });
         });
@@ -210,11 +216,13 @@ public static class ApiEndpoints
             var s = AppSettings.Load();
             var rules = await ResolveZoneUseAsync(s, dto.Province ?? "", dto.City ?? "", dto.Zones ?? new List<string>());
             if (rules is null) return Results.Ok(new { ok = false, message = "용도지역 규칙을 찾지 못했습니다." });
+            // 업종 낱말("일반음식점")의 호는 건축법 시행령 [별표 1] 원문에서 찾는다(5단계 — 코드의 업종 표를 지움).
+            var catalog = await UseEndpoints.CatalogAsync(s);
             return Results.Ok(new
             {
                 ok = true,
                 judgments = (dto.Uses ?? new List<string>()).Where(u => !string.IsNullOrWhiteSpace(u)).Distinct()
-                    .Select(u => ZoneUseResolver.Judge(rules, u)),
+                    .Select(u => ZoneUseResolver.Judge(rules, u, catalog?.Resolve(u, null).Result?.ClassNo.ToString())),
             });
         });
 
@@ -354,6 +362,198 @@ public static class ApiEndpoints
             ProjectStore.Delete(name) ? Results.Ok(new { deleted = true })
                                       : Results.NotFound(new { message = "없는 프로젝트입니다." }));
 
+        // ── 이전 조회(사이드바) — 이 PC에서 자동조회한 주소마다 그때 화면 ─────────
+        // 공개 모드에는 없다(위에서 return). 「건축주·중개사」 목록은 NAS 기록 폴더가 열릴 때만 —
+        // 배포판에서는 관리자만 보게 바꾼다(platform-plan.md "배포 때 바꿀 것 — 조회 기록").
+        app.MapGet("/api/history", () => Results.Ok(new { pc = HistoryStore.Shared.Pc, items = HistoryStore.Shared.List() }));
+
+        app.MapGet("/api/history/{id}", (string id) =>
+            HistoryStore.Shared.Load(id) is { } json ? Results.Content(json, "application/json")
+                                                     : Results.NotFound(new { message = "기록이 없습니다." }));
+
+        app.MapPost("/api/history", (HistorySaveDto dto) =>
+        {
+            if (string.IsNullOrWhiteSpace(dto.Address)) return Results.BadRequest(new { message = "주소가 없는 화면은 남기지 않습니다." });
+            var meta = HistoryStore.Shared.Save(dto.Id, dto.Address, dto.Mode ?? "", dto.ProjectName ?? "", dto.HasResult,
+                dto.Snapshot.GetRawText(), DateTime.Now);
+            return Results.Ok(meta);
+        });
+
+        app.MapGet("/api/history/public", async () =>
+        {
+            // NAS가 끊긴 망 드라이브는 폴더 확인만으로 수십 초 멈출 수 있다 — 5초 안에 못 보면 "열리지 않음".
+            // 이 PC 대기 폴더(NAS에 아직 못 옮긴 것)는 바로 읽고, NAS는 5초까지만 기다린다.
+            var log = QueryLog.Shared;
+            var now = DateTime.Now;
+            var pending = PublicQueries.ListPending(log, now);
+            var look = Task.Run(() => PublicQueries.ListNas(log, now));
+            var nas = await Task.WhenAny(look, Task.Delay(TimeSpan.FromSeconds(5))) == look ? look.Result : null;
+            var items = (nas ?? Array.Empty<PublicQueryRow>()).Concat(pending)
+                .GroupBy(r => r.Id).Select(g => g.First())
+                .OrderByDescending(r => r.Id, StringComparer.Ordinal).ToList();
+            return Results.Ok(new { available = nas is not null || items.Count > 0, nasOnline = nas is not null, pending = pending.Count, root = log.Root, items });
+        });
+
+        app.MapGet("/api/history/public/{id}", async (string id) =>
+        {
+            var log = QueryLog.Shared;
+            if (PublicQueries.Load(log, id, nas: false) is { } local) return Results.Content(local, "application/json");
+            var look = Task.Run(() => PublicQueries.Load(log, id));
+            if (await Task.WhenAny(look, Task.Delay(TimeSpan.FromSeconds(8))) != look)
+                return Results.NotFound(new { message = "NAS(조회 기록 폴더)에 연결되지 않아 기록을 읽지 못했습니다." });
+            return look.Result is { } json ? Results.Content(json, "application/json")
+                                           : Results.NotFound(new { message = "기록이 없습니다." });
+        });
+
+        // ── 장애인 편의시설(4-C) — 면적표 용도별 대상 여부와 의무·권장 시설 ──────────
+        // 편의증진법 시행령 [별표 1](대상)·제5조제3호(증축·대수선·용도변경)·[별표 2](의무·권장). 용도는 건축법 별표 1로 먼저 분류한다.
+        app.MapPost("/api/accessibility", async (AccessibilityDto dto) =>
+        {
+            var s = AppSettings.Load();
+            if (s.MolegApiKey.Length == 0) return Results.Ok(new { ok = false, message = "설정에서 법제처 키를 먼저 입력하세요." });
+            var rules = await UseEndpoints.AccessibilityAsync(s);
+            var catalog = await UseEndpoints.CatalogAsync(s);
+            var law = await UseEndpoints.LawAsync(s, AccessibilityRules.DecreeId);
+            if (rules is null || catalog is null)
+                return Results.Ok(new { ok = false, message = "편의증진법 시행령 또는 건축법 시행령 별표 1 원문을 받지 못했습니다." });
+            var work = (dto.Work ?? "").Trim() switch
+            {
+                "증축" => AccessibilityRules.Work.증축,
+                "리모델링" or "대수선" => AccessibilityRules.Work.대수선,
+                "용도변경" => AccessibilityRules.Work.용도변경,
+                _ => AccessibilityRules.Work.신축,
+            };
+            var items = (dto.Items ?? new()).Where(i => !string.IsNullOrWhiteSpace(i.Use)).Select(i =>
+            {
+                var use = i.Use!.Trim();
+                var area = i.Area is > 0 ? i.Area : null;
+                if (work == AccessibilityRules.Work.용도변경 && !i.Changed)
+                    return (object)new { dong = i.Dong ?? "", use, area, kind = "변경없음", verdict = "용도가 바뀌지 않는 부분 — 제5조제3호(용도변경할 때) 판정 대상 아님",
+                        classification = (string?)null, mark = "", required = Array.Empty<object>(), recommended = Array.Empty<object>(),
+                        lines = Array.Empty<string>(), basis = "", excerpt = "", rowLabel = "" };
+                var d = catalog.Resolve(use, area);
+                if (d.Result is not { } item)
+                    return new { dong = i.Dong ?? "", use, area, kind = "확인필요", verdict = "건축법 시행령 별표 1로 분류되지 않음 — 용도 칸을 별표 1 낱말로 고치거나 건축사 확인",
+                        classification = (string?)null, mark = "", required = Array.Empty<object>(), recommended = Array.Empty<object>(),
+                        lines = new[] { d.Message }, basis = "", excerpt = "", rowLabel = "" };
+                var r = rules.Decide(item.ClassName, item.Text, use, d.AreaUsed ?? area, work);
+                return new
+                {
+                    dong = i.Dong ?? "", use, area, kind = r.Kind.ToString(), verdict = r.Verdict,
+                    classification = (string?)item.Label, mark = r.Target?.Mark ?? "",
+                    required = r.Required.Select(x => (object)new { x.Group, x.Name }).ToArray(),
+                    recommended = r.Recommended.Select(x => (object)new { x.Group, x.Name }).ToArray(),
+                    lines = r.Lines.ToArray(), basis = r.Basis, excerpt = r.Excerpt, rowLabel = r.RowLabel,
+                };
+            }).ToList();
+            return Results.Ok(new
+            {
+                ok = true,
+                law = new { name = AccessibilityRules.DecreeName, effectiveDate = law?.EffectiveDate ?? "" },
+                art5 = rules.Art5Item3,
+                proviso = rules.ProvisoText,
+                items,
+                general = rules.General?.Rows.Select(r => new { name = r[0], standard = r.Count > 1 ? r[1] : "" }) ?? Enumerable.Empty<object>(),
+            });
+        });
+
+        // ── 소방시설(4-E) — 면적표 동별: 소방시설법 시행령 [별표 4] 설치 대상 ──────────────
+        // 동 하나를 특정소방대상물로 본다. 층 이름("지하1층", "3층", "B1")에서 층 번호를 읽어 층별 바닥면적 조건까지 견준다.
+        // ── 오수발생량·정화조 처리대상인원(4-D) — 면적표 용도별로 고시 별표 줄을 찾아 셈한다 ─────────────
+        app.MapPost("/api/sewage", async (SewageDto dto) =>
+        {
+            var s = AppSettings.Load();
+            if (s.MolegApiKey.Length == 0) return Results.Ok(new { ok = false, message = "설정에서 법제처 키를 먼저 입력하세요." });
+            var (rules, article) = await UseEndpoints.SewageAsync(s);
+            if (rules is null) return Results.Ok(new { ok = false, message = "오수발생량 고시 원문을 받지 못했습니다." });
+            var uses = (dto.Floors ?? new()).Where(f => f.Area is > 0 && !string.IsNullOrWhiteSpace(f.Use))
+                .GroupBy(f => f.Use!.Trim())
+                .Select(g =>
+                {
+                    var area = g.Sum(x => x.Area!.Value);
+                    var key = System.Text.RegularExpressions.Regex.Match(g.Key, @"\(([^()]+)\)\s*$") is { Success: true } m ? m.Groups[1].Value : g.Key;
+                    var row = rules.Find(key);
+                    var v = row?.Values.FirstOrDefault(x => x.PerSqm is not null) ?? row?.Values.FirstOrDefault();
+                    double? m3 = v?.PerSqm is double p ? p * area / 1000 : null;
+                    double? n = v?.PersonCoef is double c ? c * area : null;
+                    return new
+                    {
+                        use = g.Key, area, found = row is not null,
+                        row = row is null ? "" : (row.Group.Length > 0 ? row.Group + " — " : "") + row.Names,
+                        rate = v?.Rate ?? "", persons = v?.Persons ?? "", m3, n,
+                        options = row is null || row.Values.Count < 2 ? Array.Empty<string>() : row.Values.Select(x => $"{x.Note}: {x.Rate} · {x.Persons}").ToArray(),
+                    };
+                }).ToList();
+            var total = uses.Sum(u => u.m3 ?? 0);
+            var persons = uses.Sum(u => u.n ?? 0);
+            return Results.Ok(new
+            {
+                ok = true,
+                notice = new { name = SewageRules.NoticeName, effectiveDate = rules.EffectiveDate },
+                threshold = SewageRules.OutsideThreshold(article),
+                uses, total, persons, missing = uses.Count(u => !u.found || u.m3 is null),
+            });
+        });
+
+        app.MapPost("/api/fire", async (FireDto dto) =>
+        {
+            var s = AppSettings.Load();
+            if (s.MolegApiKey.Length == 0) return Results.Ok(new { ok = false, message = "설정에서 법제처 키를 먼저 입력하세요." });
+            var rules = await UseEndpoints.FireAsync(s);
+            var catalog = await UseEndpoints.CatalogAsync(s);
+            var law = await UseEndpoints.LawAsync(s, FireSystemRules.DecreeId);
+            if (rules is null || catalog is null)
+                return Results.Ok(new { ok = false, message = "소방시설법 시행령 또는 건축법 시행령 별표 1 원문을 받지 못했습니다." });
+            var useChange = (dto.Work ?? "").Trim() == "용도변경";
+            static object Cond(FireCondResult c) => new { c.Mark, c.Text, state = c.State.ToString(), c.Why, children = c.Children.Select(Cond).ToArray() };
+            var rank = new Dictionary<FireKind, int> { [FireKind.대상] = 3, [FireKind.조건부] = 2, [FireKind.확인필요] = 1, [FireKind.해당없음] = 0 };
+
+            var buildings = (dto.Floors ?? new()).Where(f => f.Area is > 0)
+                .GroupBy(f => (f.Dong ?? "").Trim())
+                .Select(g =>
+                {
+                    var floors = g.Select(f => (No: FloorNo(f.Floor), f.Area!.Value)).ToList();
+                    var perFloor = floors.Where(x => x.No is not null).GroupBy(x => x.No!.Value)
+                        .Select(x => (x.Key.N, x.Key.Below, x.Sum(y => y.Value))).ToList();
+                    var total = floors.Sum(x => x.Value);
+                    var above = perFloor.Where(x => !x.Below).Select(x => x.N).DefaultIfEmpty(0).Max();
+                    var below = perFloor.Where(x => x.Below).Select(x => x.N).DefaultIfEmpty(0).Max();
+                    var uses = g.Where(f => !string.IsNullOrWhiteSpace(f.Use)).GroupBy(f => f.Use!.Trim())
+                        .Select(u =>
+                        {
+                            var area = u.Sum(x => x.Area!.Value);
+                            var item = catalog.Resolve(u.Key, area).Result;
+                            return (Use: u.Key, Area: area, Class: item?.ClassName, Cat: item is null ? null : rules.CategoryOf(item.ClassName));
+                        }).ToList();
+                    var cats = uses.Where(u => u.Cat is not null).GroupBy(u => u.Cat!).ToList();
+                    var results = cats.SelectMany(c => rules.Evaluate(new FireBuilding(c.Key,
+                            c.SelectMany(u => new[] { u.Use, u.Class ?? "" }).Append(c.Key).Where(w => w.Length > 0).Distinct().ToList(),
+                            total, c.Sum(u => u.Area), above, below, perFloor, useChange, Fireproof: above >= 3)).Select(r => (Cat: c.Key, R: r)))
+                        .GroupBy(x => x.R.Facility.Category + "|" + x.R.Facility.Name)
+                        .Select(x => x.OrderByDescending(y => rank[y.R.Kind]).First())
+                        .Select(x => new
+                        {
+                            group = x.R.Facility.Category, name = x.R.Facility.Name, kind = x.R.Kind.ToString(), verdict = x.R.Verdict,
+                            by = x.Cat, conds = x.R.Conds.Select(Cond).ToArray(),
+                        }).ToList();
+                    var unclassified = uses.Where(u => u.Cat is null).Select(u => u.Use).ToList();
+                    var note = new List<string>();
+                    if (cats.Count > 1) note.Add($"용도가 둘 이상({string.Join(", ", cats.Select(c => c.Key))}) — 복합건축물(별표 2 제30호)인지 건축사 확인");
+                    if (unclassified.Count > 0) note.Add($"별표 2로 잇지 못한 용도: {string.Join(", ", unclassified)}");
+                    return new
+                    {
+                        dong = g.Key, total, floorsAbove = above, floorsBelow = below,
+                        categories = cats.Select(c => c.Key).ToArray(), note, results,
+                    };
+                }).ToList();
+            return Results.Ok(new
+            {
+                ok = true,
+                law = new { name = FireSystemRules.DecreeName, effectiveDate = law?.EffectiveDate ?? "" },
+                buildings,
+            });
+        });
+
         // ── 검토서 저장 (DOCX) ───────────────────────────────────────────
         // 검토를 돌린 결과가 있으면 그것을, 없으면 설계개요만으로 문서를 만든다.
         app.MapPost("/api/report", (ReportRequest req) =>
@@ -387,6 +587,32 @@ public static class ApiEndpoints
 
                 new DocxReportBuilder().Build(result, path);
                 return Results.Ok(new { ok = true, path, size = new FileInfo(path).Length, edited });
+            }
+            catch (Exception ex)
+            {
+                return Results.Ok(new { ok = false, message = ex.Message });
+            }
+        });
+
+        // Excel(6-D) — 검토서와 같은 값(고친 판정 포함)을 표 그대로.
+        app.MapPost("/api/report/xlsx", (ReportRequest req) =>
+        {
+            try
+            {
+                var result = ReviewJobs.LatestResult();
+                if (result is null) return Results.Ok(new { ok = false, message = "검토를 먼저 실행하세요." });
+                if (req.Project is not null) result = CloneWithProject(result, req.Project);
+                result = JudgmentOverrides.Apply(result, req.Overrides);
+                var dir = string.IsNullOrWhiteSpace(req.Folder)
+                    ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "법규검토서")
+                    : req.Folder!;
+                Directory.CreateDirectory(dir);
+                var name = ProjectStore.SafeName(string.IsNullOrWhiteSpace(req.FileName)
+                    ? $"{result.Project.ProjectName}_법규검토_{DateTime.Now:yyyyMMdd}" : req.FileName!);
+                if (name.Length == 0) name = $"법규검토_{DateTime.Now:yyyyMMdd}";
+                var path = Path.Combine(dir, name + ".xlsx");
+                new LawReview.Core.Report.XlsxReportBuilder().Build(result, path);
+                return Results.Ok(new { ok = true, path, size = new FileInfo(path).Length });
             }
             catch (Exception ex)
             {
@@ -702,10 +928,21 @@ public static class ApiEndpoints
         var far = locator.LocateAsync(ParentArticles.FloorArea, authority, byName, "계획");
         return ((await cov).FirstOrDefault(), (await far).FirstOrDefault());
     }
+
+    /// <summary>면적표 층 이름 → (층 번호, 지하인가). "지하1층"·"B1" → (1, 지하), "3층"·"3F"·"3" → (3, 지상). PIT·옥탑·지붕층은 null.</summary>
+    internal static (int N, bool Below)? FloorNo(string? label)
+    {
+        var s = (label ?? "").Replace(" ", "");
+        if (System.Text.RegularExpressions.Regex.Match(s, @"^(?:지하|B)(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase) is { Success: true } b)
+            return (int.Parse(b.Groups[1].Value), true);
+        if (System.Text.RegularExpressions.Regex.Match(s, @"^(?:지상)?(\d+)(?:층|F)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) is { Success: true } a)
+            return (int.Parse(a.Groups[1].Value), false);
+        return null;
+    }
 }
 
 public sealed record SettingsDto(string? MolegApiKey, string? ClaudeApiKey, string? VworldApiKey,
-    string? ClaudeModel, string? VworldDomain, string? DataGoKrApiKey = null);
+    string? ClaudeModel, string? VworldDomain, string? DataGoKrApiKey = null, string? QueryLogRoot = null);
 
 /// <summary>발급 창이 저장한 서류 PDF 경로.</summary>
 public sealed record DocPathDto(string? Kind, string? Path);
@@ -726,3 +963,15 @@ public sealed record ReportRequest(ProjectInput? Project, string? Folder, string
     List<JudgmentOverride>? Overrides);
 
 public sealed record OpenRequest(string Path);
+
+/// <summary>이전 조회 저장 — Id가 없으면 새 항목, 있으면 그 항목을 고쳐 쓴다. Snapshot = 화면 상태(app.js snapshot()).</summary>
+public sealed record HistorySaveDto(string? Id, string? Address, string? Mode, string? ProjectName, bool HasResult, JsonElement Snapshot);
+
+/// <summary>장애인 편의시설 탭 — 공사 종류와 면적표에서 모은 용도별 합계(동·용도·면적·바뀌는지).</summary>
+public sealed record AccessibilityDto(string? Work, List<AccessibilityItemDto>? Items);
+public sealed record AccessibilityItemDto(string? Dong, string? Use, double? Area, bool Changed = true);
+
+/// <summary>소방시설 탭 — 공사 종류와 면적표 줄(동·층·용도·면적).</summary>
+public sealed record SewageDto(string? Work, List<FireFloorDto>? Floors);
+public sealed record FireDto(string? Work, List<FireFloorDto>? Floors);
+public sealed record FireFloorDto(string? Dong, string? Floor, string? Use, double? Area);

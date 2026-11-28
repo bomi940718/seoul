@@ -8,7 +8,14 @@ namespace LawReview.Core.Review;
 /// <param name="Excerpt">원문 발췌 — 맞은 부분 그대로(표 선·줄바꿈만 정리). 검토서 "법적 기준" 칸에 이대로 나간다</param>
 /// <param name="Number">(?&lt;n&gt;…) 그룹에서 읽은 숫자. 그룹이 없거나 못 읽으면 null</param>
 /// <param name="Exclusive">"초과"·"미만"처럼 경계값을 포함하지 않는 기준이면 true ("이상"·"이하"는 false)</param>
-public sealed record CriterionMatch(string Excerpt, double? Number, bool Exclusive);
+public sealed record CriterionMatch(string Excerpt, double? Number, bool Exclusive)
+{
+    /// <summary>
+    /// 요약표 "법적 기준" 칸에 싣는 핵심 구절 — 패턴의 (?&lt;s&gt;…) 그룹이 잡은 원문 부분(여럿이면 " · "로 잇는다).
+    /// 그룹이 없으면 발췌 전체. 원문의 일부를 그대로 옮길 뿐 글자를 바꾸지 않는다(11-23 사용자: 요약표는 짧게).
+    /// </summary>
+    public string Short { get; init; } = Excerpt;
+}
 
 /// <summary>원문에서 찾은 문구 하나와 그 안의 이름 있는 그룹 값들(<see cref="CriterionReader.FindGroups"/>).</summary>
 /// <param name="Excerpt">원문 발췌(표 선·줄바꿈만 정리)</param>
@@ -52,7 +59,12 @@ public static class CriterionReader
 
         var tail = squeezed[(m.Index + m.Length)..Math.Min(squeezed.Length, m.Index + m.Length + 4)];
         var exclusive = m.Value.Contains("초과") || m.Value.Contains("미만") || tail.StartsWith("초과") || tail.StartsWith("미만");
-        return new CriterionMatch(excerpt, number, exclusive);
+
+        // 핵심 구절: (?<s>…)가 잡은 원문 부분. 같은 이름 그룹을 여러 번 써도 되고(.NET), 잡힌 차례대로 잇는다.
+        var parts = m.Groups["s"].Captures.Where(c => c.Length > 0)
+            .Select(c => CleanExcerpt(text[map[c.Index]..(map[c.Index + c.Length - 1] + 1)]))
+            .Where(s => s.Length > 0).ToList();
+        return new CriterionMatch(excerpt, number, exclusive) { Short = parts.Count > 0 ? string.Join(" · ", parts) : excerpt };
     }
 
     /// <summary>
@@ -201,4 +213,17 @@ public sealed record ScreenValues(
     double? MinArea = null, bool AreaExclusive = false,
     double? MinFloors = null,
     double? MinHeight = null, bool HeightExclusive = false,
-    string? Problem = null);
+    string? Problem = null)
+{
+    /// <summary>원문에서 찾은 대상 요건 구절(요약표 "법적 기준"의 앞부분). 해당없음이면 이것만 싣는다.</summary>
+    public string? Conditions { get; init; }
+
+    /// <summary>
+    /// 대상 행위 — 거르기 원문 구절(면적 기준·조건 문구)에 적힌 행위 낱말(“신축ㆍ증축 또는 개축”, “신축 또는 재축”). 원문 차례 그대로.
+    /// 업무 유형 9종(6단계)에서 이 사업의 행위가 원문 대상 행위인지 가른다. 구절에 행위 낱말이 없으면 비어 있다.
+    /// </summary>
+    public IReadOnlyList<string> Actions { get; init; } = Array.Empty<string>();
+
+    /// <summary>행위 낱말이 든 원문 구절(사유에 그대로 인용).</summary>
+    public string? ActionPhrase { get; init; }
+}

@@ -42,21 +42,8 @@ public static class ZoneUseResolver
         ["27"] = "관광 휴게시설", ["28"] = "장례시설", ["29"] = "야영장 시설",
     };
 
-    /// <summary>
-    /// 용도 이름만 있고 별표 1의 분류가 없을 때(예: "일반음식점") 분류를 정하는 표.
-    /// **면적에 따라 1종/2종이 갈리는 것(사무소·휴게음식점·학원 등)은 넣지 않는다** — 넣으면 틀린 판정이 나간다.
-    /// </summary>
-    private static readonly (string Word, string Category)[] DetailCategory =
-    {
-        ("일반음식점", "4"), ("단란주점", "4"), ("안마시술소", "4"), ("노래연습장", "4"), ("다중생활시설", "4"),
-        ("고시원", "4"), ("장의사", "4"), ("총포판매소", "4"), ("종교집회장", "4"), ("자동차영업소", "4"),
-        ("동물병원", "4"), ("독서실", "4"), ("기원", "4"),
-        ("의원", "3"), ("치과의원", "3"), ("한의원", "3"), ("미용원", "3"), ("목욕장", "3"), ("세탁소", "3"),
-        ("지역아동센터", "3"), ("파출소", "3"), ("공중화장실", "3"),
-        ("아파트", "2"), ("연립주택", "2"), ("다세대주택", "2"), ("기숙사", "2"),
-        ("다가구주택", "1"), ("다중주택", "1"), ("공관", "1"),
-        ("오피스텔", "14"), ("병원", "9"), ("요양병원", "9"), ("유흥주점", "16"), ("주차장", "20"), ("세차장", "20"),
-    };
+    // 업종 낱말("일반음식점")의 호는 부르는 쪽이 건축법 시행령 [별표 1] 원문(UseCatalog)에서 찾아 categoryNo로 넘긴다.
+    // (예전에 있던 업종→호 짧은 표는 원문 밖 목록이라 5단계에서 지웠다.)
 
     // ── 진입점 ───────────────────────────────────────────────────
     /// <summary>지역지구 목록에서 용도지역 하나를 고른다(없으면 null).</summary>
@@ -265,10 +252,7 @@ public static class ZoneUseResolver
         var cat = categoryNo is { Length: > 0 } && Categories.ContainsKey(categoryNo) ? categoryNo : null;
         cat ??= CategoryFromName(head);
         if (cat is not null) return (cat, inner.Length > 0 ? inner : (CategoryFromName(head) is null ? head : ""));
-
-        var dn = Norm(head);
-        var hit = DetailCategory.FirstOrDefault(x => dn == Norm(x.Word));
-        return (hit.Category, head);
+        return (null, head);   // 호를 모름 — 판정은 "확인 필요"
     }
 
     private static string? CategoryFromName(string s)

@@ -81,7 +81,7 @@ public class CurrentLawCriteriaTests
         var hit = new ProjectInput { Mode = ProjectMode.신축, PlannedFloorsAbove = 7,
             Buildings = { new BuildingArea { Floors = { new FloorArea { ExclusiveArea = 3000 } } } } };
 
-        Assert.Contains("지상 5층으로 기준 6층 미만", ReviewEngine.ScreenOut(s, low, v)!.Value.Reason);
+        Assert.Equal("지상 5층 < 6층", ReviewEngine.ScreenOut(s, low, v)!.Value.Reason);   // 검토서 말투: 사실만 짧게
         Assert.Null(ReviewEngine.ScreenOut(s, hit, v));   // 대상 — AI가 원문으로 판정
     }
 
@@ -143,7 +143,7 @@ public class CurrentLawCriteriaTests
         var made = ReviewEngine.CheckEvidence(
             new Judgment(Applicability.해당없음, "기준 미달.", "연면적이 1,500제곱미터 이상인 건축물"), [Art64]);
         Assert.Equal(Applicability.확인필요, made.Applicability);
-        Assert.Contains("근거로 든 문구를 현행 원문에서 찾지 못해", made.Reason);
+        Assert.Contains("근거 문구가 현행 원문에 없음", made.Reason);
 
         var none = ReviewEngine.CheckEvidence(new Judgment(Applicability.적용, "대상."), [Art64]);
         Assert.Equal(Applicability.확인필요, none.Applicability);

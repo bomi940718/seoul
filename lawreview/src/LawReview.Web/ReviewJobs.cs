@@ -138,35 +138,53 @@ public static class ReviewJobs
         };
     }
 
-    private static object ToSummaryRow(ReviewRow x) => new
+    private static object ToSummaryRow(ReviewRow x)
     {
-        // id는 화면에서 고친 판정을 되돌려 보낼 때의 열쇠다 (제목은 서식이 바뀌면 어긋난다)
-        id = x.Item.Id,
-        title = x.Item.Title,
-        // 요약표의 "대상"은 최종 적용 근거 하나만 적는다(표준 서식).
-        // 적용 우선순위: 지구단위계획 > 조례 > 시행령·규칙 > 법령
-        basis = FinalBasis(x),
-        criterion = x.CriterionText ?? "",
-        calculation = x.CalculationText ?? "",
-        verdict = x.Applicability.ToString(),
-        reason = x.Reason ?? "",
-    };
-
-    private static object ToDetailRow(ReviewRow x) => new
-    {
-        id = x.Item.Id,
-        title = x.Item.Title,
-        verdict = x.Applicability.ToString(),
-        reason = x.Reason ?? "",
-        citations = x.Citations.Select(c => new
+        // 판정 카드(5-D): 판정을 가른 원문 문구와 그 위치(조·항·호·목) — 줄을 펼치면 보인다.
+        var (_, quote) = QuoteLocator.SplitReason(x.Reason);
+        var located = QuoteLocator.Locate(x.Citations, quote);
+        return new
         {
-            law = c.LawName,
-            article = FormatArticle(c.ArticleNo),
-            articleTitle = c.Title,
-            body = c.DisplayBody,
-            effectiveDate = FormatDate(c.EffectiveDate),
-        }),
-    };
+            // id는 화면에서 고친 판정을 되돌려 보낼 때의 열쇠다 (제목은 서식이 바뀌면 어긋난다)
+            id = x.Item.Id,
+            title = x.Item.Title,
+            // 요약표의 "대상"은 최종 적용 근거 하나만 적는다(표준 서식).
+            // 적용 우선순위: 지구단위계획 > 조례 > 시행령·규칙 > 법령
+            basis = FinalBasis(x),
+            criterion = x.CriterionText ?? "",
+            calculation = x.CalculationText ?? "",
+            verdict = x.Applicability.ToString(),
+            reason = x.Reason ?? "",
+            quote = quote ?? "",
+            location = located?.Location ?? "",
+            citations = Citations(x),
+        };
+    }
+
+    private static object ToDetailRow(ReviewRow x)
+    {
+        var (_, quote) = QuoteLocator.SplitReason(x.Reason);
+        return new
+        {
+            id = x.Item.Id,
+            title = x.Item.Title,
+            verdict = x.Applicability.ToString(),
+            reason = x.Reason ?? "",
+            quote = quote ?? "",
+            location = QuoteLocator.Locate(x.Citations, quote)?.Location ?? "",
+            citations = Citations(x),
+        };
+    }
+
+    private static IEnumerable<object> Citations(ReviewRow x) => x.Citations.Select(c => new
+    {
+        law = c.LawName,
+        article = FormatArticle(c.ArticleNo),
+        articleNo = c.ArticleNo,
+        articleTitle = c.Title,
+        body = c.DisplayBody,
+        effectiveDate = FormatDate(c.EffectiveDate),
+    });
 
     /// <summary>
     /// 검토법규 목록의 표기 순서. 실무 표준 서식(HWP)의 중요도 순서를 그대로 따르고,

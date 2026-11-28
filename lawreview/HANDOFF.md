@@ -1,7 +1,14 @@
 # 법규검토서 생성기 — 작업 인수인계 문서
 
 > 새 대화(세션)에서 이 프로젝트를 이어갈 때 이 문서부터 읽을 것.
-> 마지막 업데이트: 2026-11-01 / 브랜치: `claude/korean-law-review-automation-fkmgrh`
+> 마지막 업데이트: 2026-11-28 / 브랜치: `claude/korean-law-review-automation-fkmgrh`
+>
+> **2026-11-28 현재 상태 — 계획·진행은 `docs/platform-plan.md`가 기준이다(이 문서 3~6절은 11-01까지의 기록).**
+> - 11-20 계획 개정 뒤 1~6단계 완료, 7단계 진행 중: 7-A 모바일 마무리 완료 · 연락처 채움 ·
+>   다음은 **관리자용/사용자용 분리**(platform-plan.md "배포 때 바꿀 것") → 마지막에 공개(이 PC + 터널, QR).
+> - 입구 셋: `/`(처음) · `/owner`(건축주) · `/agent`(중개사) · `/architect`(건축사). 공개 모드 = CLI `--web 5100 --public`.
+> - 법령 질의용 MCP `src/LawReview.Mcp`, Claude 프로젝트 지침 `docs/claude-project-guide.md`.
+> - 테스트 564건 통과(11-28).
 >
 > **분석 문서 2개를 반드시 함께 읽을 것** (여기 요약된 것보다 훨씬 상세하다):
 > - `docs/report-standard-analysis.md` — 8년 사용 실무 표준 서식(HWP)의 순서·표 구조.

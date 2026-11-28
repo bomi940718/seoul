@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using LawReview.Core.Ai;
 using LawReview.Core.LawApi;
 using LawReview.Core.Models;
@@ -12,7 +13,7 @@ namespace LawReview.Core.Review;
 /// 흐름: 근거 법령 조회(법제처) → 정량 계산 → 항목별 판정(코드/AI) → ReviewResult.
 /// 결과는 DocxReportBuilder가 검토서로 조립한다.
 /// </summary>
-public sealed class ReviewEngine
+public sealed partial class ReviewEngine
 {
     private readonly MolegClient _law;
     private readonly IJudgmentProvider _judge;
@@ -20,20 +21,33 @@ public sealed class ReviewEngine
     private readonly IProgress<string>? _progress;
 
     // 같은 법령을 항목마다 다시 받지 않도록 세션 내 캐시.
-    private readonly Dictionary<string, LawText?> _lawCache = new();
+    private readonly IDictionary<string, LawText?> _lawCache;
     // 조례 위치(모법 조문 + 지자체 → 찾은 조례·연계 조문)도 검토 한 번 안에서는 한 번만 찾는다.
-    private readonly Dictionary<string, LocatedOrdinance?> _locatedCache = new();
+    private readonly IDictionary<string, LocatedOrdinance?> _locatedCache;
     private readonly OrdinanceLocator _locator;
 
+    /// <param name="shared">
+    /// 여러 검토가 함께 쓰는 법령·조례 위치 보관소(건축주·중개사 체크리스트 — 요청마다 같은 법령을 다시 받지 않게).
+    /// 없으면 이 검토 한 번 안에서만 보관한다.
+    /// </param>
     public ReviewEngine(MolegClient law, IJudgmentProvider judge, IProgress<string>? progress = null,
-        IDistrictPlanProvider? districtPlan = null, OrdinanceLinkCache? linkCache = null)
+        IDistrictPlanProvider? districtPlan = null, OrdinanceLinkCache? linkCache = null, ReviewCache? shared = null)
     {
         _law = law;
         _judge = judge;
         _progress = progress;
         _districtPlan = districtPlan;
         _locator = new OrdinanceLocator(law, linkCache);
+        _lawCache = shared is null ? new Dictionary<string, LawText?>() : (IDictionary<string, LawText?>)shared.Laws;
+        _locatedCache = shared is null ? new Dictionary<string, LocatedOrdinance?>() : (IDictionary<string, LocatedOrdinance?>)shared.Located;
     }
+
+    /// <summary>
+    /// 항목마다 법령해석례(참고 자료)를 **안건명에 항목 이름이 든 것**으로 찾아 붙일지 — 예전 방식이라 기본은 끈다.
+    /// 5단계(11-26)부터 참고 해석은 "그 줄이 인용한 조문을 똑같이 인용한 것만"(<see cref="ReferenceFinder"/>)이고,
+    /// 건축사 화면의 판정 카드를 펼칠 때 찾는다. 검토서(DOCX)에 싣는 것은 마지막 검토서 정리 때 정한다.
+    /// </summary>
+    public bool WithInterpretations { get; init; } = false;
 
     public async Task<ReviewResult> RunAsync(ProjectInput project, IReadOnlyList<ChecklistItem> checklist,
         CancellationToken ct = default)
@@ -91,7 +105,9 @@ public sealed class ReviewEngine
                 {
                     var art = lawText.FindArticle(artNo);
                     if (art is not null)
-                        row.Citations.Add(new CitedArticle(lawText.Name, art.Number, art.Title, art.Body, lawText.EffectiveDate));
+                        row.Citations.Add(new CitedArticle(lawText.Name, art.Number, art.Title,
+                            basis.Items is { Length: > 0 } its ? ArticleText.KeepItems(art.Body, its.Split(',')) : art.Body,
+                            lawText.EffectiveDate));
                     else
                         row.Citations.Add(new CitedArticle(lawText.Name, artNo, "(조문 없음)",
                             $"제{artNo}조를 현행 법령에서 찾지 못했습니다. 개정으로 조문번호가 바뀌었을 수 있습니다.", lawText.EffectiveDate));
@@ -112,7 +128,7 @@ public sealed class ReviewEngine
             }
 
             // 1-a) 법령해석례는 판정 근거가 아니라 참고 자료다 — 조문 수집이 끝난 뒤 뒤에 붙인다.
-            await AddInterpretationsAsync(row, ct);
+            if (WithInterpretations) await AddInterpretationsAsync(row, ct);
 
             // 1-b) 값이 조례에 있는 항목은 법 위계대로 내려가 실제 기준을 붙인다.
             //      (조문만 인용하면 "…기준은 별표 3과 같다"처럼 숫자가 없는 인용이 된다)
@@ -125,6 +141,9 @@ public sealed class ReviewEngine
 
             // 1-c) 기준값과 "법적 기준" 원문 발췌 — 검토할 때마다 현행 원문에서 읽는다(대원칙 3).
             var screenValues = await ResolveCriteriaAsync(item, project, row, ct);
+            // 요약표 "설계 기준" 칸에 적을 이 사업의 값(행위·주체·규모) — 거르기 결과와 상관없이 적는다.
+            var facts = item.Screen is { } sc && screenValues.Problem is null ? ScreenFacts(sc, project, screenValues) : null;
+            var screenedOut = false;
 
             // 2) 판정.
             switch (item.Judgment)
@@ -143,7 +162,7 @@ public sealed class ReviewEngine
                     // 대상 요건(행위·규모·주체)에 명백히 못 미치면 AI 없이 해당없음으로 확정한다.
                     row.Applicability = Applicability.해당없음;
                     row.Reason = excluded.Reason;
-                    row.CalculationText ??= excluded.Calculation;
+                    screenedOut = true;
                     break;
 
                 case JudgmentType.Ai:
@@ -154,7 +173,7 @@ public sealed class ReviewEngine
                     if (valid.Count == 0)
                     {
                         row.Applicability = Applicability.확인필요;
-                        row.Reason = "근거 조문을 조회하지 못해 자동 판정을 보류합니다.";
+                        row.Reason = "근거 조문 조회 실패 — 판정 보류";
                     }
                     else
                     {
@@ -168,7 +187,7 @@ public sealed class ReviewEngine
                         {
                             Report($"판정 실패: {item.Title} — {ex.Message}");
                             row.Applicability = Applicability.확인필요;
-                            row.Reason = $"AI 판정 중 오류가 발생했습니다 ({ex.Message}). 인용된 조문 원문을 직접 확인하세요.";
+                            row.Reason = $"AI 판정 오류 — 판정 보류 ({ex.Message})";
                         }
                     }
                     break;
@@ -184,16 +203,20 @@ public sealed class ReviewEngine
                             && !project.UseZones.Any(z => z.Replace(" ", "").Contains("지구단위계획구역")))
                         {
                             row.Applicability = Applicability.해당없음;
-                            row.Reason = "토지이용계획확인원의 지역·지구에 지구단위계획구역이 없습니다 — 해당 없음. " +
-                                         $"(지역·지구: {string.Join(", ", project.UseZones)})";
+                            row.Reason = "지구단위계획구역 아님 (토지이용계획확인원 지역·지구)";
                         }
                         else await EnrichDistrictPlanAsync(row, project, ct);
                     }
                     break;
             }
 
+            FinishSummaryCells(row, facts, screenedOut, screenValues.Conditions);
             result.Rows.Add(row);
         }
+
+        // 3) 다른 법령의 지역·지구(5-B) — 「해당 지번 관련 주요 법규」를 검토할 때만(기본 검토).
+        if (WithSiteZones && checklist.Any(i => i.Section == SiteSection))
+            await AddZoneRowsAsync(project, checklist, result, ct);
 
         Report("검토 완료.");
         return result;
@@ -221,8 +244,7 @@ public sealed class ReviewEngine
             return (Applicability.확인필요, found ? $"{judgment.Reason}\n근거 원문: 「{quote}」" : judgment.Reason);
         if (!found)
             return (Applicability.확인필요,
-                $"AI가 '{judgment.Applicability}'로 판정했으나 근거로 든 문구를 현행 원문에서 찾지 못해 판정을 보류합니다. " +
-                $"인용 조문 원문을 직접 확인하세요. (AI 사유: {judgment.Reason})");
+                $"근거 문구가 현행 원문에 없음 — 판정 보류 (AI: {judgment.Applicability}, {judgment.Reason})");
         return (judgment.Applicability, $"{judgment.Reason}\n근거 원문: 「{quote}」");
     }
 
@@ -279,19 +301,22 @@ public sealed class ReviewEngine
                     ? $"{where}을(를) 법제처에서 받지 못해 {what}을 확인하지 못했습니다"
                     : $"{where} 현행 원문에서 {what}을 찾지 못했습니다 — 법령이 바뀌었을 수 있습니다";
                 if (required) problems.Add(msg);
-                else excerpts.Add($"({msg})");
+                else excerpts.Add($"({where} {what} 원문 없음)");
                 return null;
             }
-            excerpts.Add($"{hit.Excerpt} ({where})");
+            // 요약표 "법적 기준" 칸은 원문의 핵심 구절만 — 법령 이름은 "대상" 칸에 있으므로 다시 붙이지 않는다(11-23 사용자 지적).
+            excerpts.Add(hit.Short);
             return hit;
         }
 
         if (item.Screen is { } s)
         {
+            var phrases = new List<string>();
             if (s.MinArea is { } a && await Read(a, true) is { } ha)
             {
                 if (ha.Number is null) problems.Add($"{a.Where()}에서 면적 숫자를 읽지 못했습니다");
                 v = v with { MinArea = ha.Number, AreaExclusive = ha.Exclusive };
+                phrases.Add(ha.Excerpt);
             }
             if (s.MinFloors is { } f && await Read(f, true) is { } hf)
             {
@@ -303,17 +328,27 @@ public sealed class ReviewEngine
                 if (hh.Number is null) problems.Add($"{h.Where()}에서 높이 숫자를 읽지 못했습니다");
                 v = v with { MinHeight = hh.Number, HeightExclusive = hh.Exclusive };
             }
-            foreach (var anchor in s.Anchors) await Read(anchor, true);
+            foreach (var anchor in s.Anchors)
+                if (await Read(anchor, true) is { } hit) phrases.Add(hit.Short);
+            // 업무 유형 9종(6단계): 신축만 거르는 항목은 원문이 정한 대상 행위("신축ㆍ증축 또는 개축")를 읽어 둔다.
+            if (s.NewWorkOnly && ActionWordsIn(phrases) is { Count: > 0 } acts)
+                v = v with { Actions = acts.Select(x => x.Word).Distinct().ToList(), ActionPhrase = acts[0].Phrase };
         }
         foreach (var c in item.Criteria) await Read(c, false);
 
         // 같은 문구가 더 긴 발췌 안에 이미 들어 있으면 뺀다(조건 문구가 기준 문구 안에 있는 경우 등).
         var shown = excerpts.Distinct().ToList();
-        static string Body(string e) => e.LastIndexOf(" (", StringComparison.Ordinal) is var i and > 0 ? e[..i] : e;
-        shown = shown.Where(e => !shown.Any(o => o != e && Body(o).Length > Body(e).Length && Body(o).Contains(Body(e)))).ToList();
-        if (shown.Count > 0) row.CriterionText = string.Join("\n", shown);
+        shown = shown.Where(e => !shown.Any(o => o != e && o.Length > e.Length && o.Contains(e))).ToList();
+        // 조례에서 읽은 실제 값(일조 이격·대지 안의 공지 거리·공개공지 비율)이 이미 있으면 지우지 않고 그 위에 대상 요건을 얹는다.
+        if (shown.Count > 0)
+        {
+            row.CriterionText = string.IsNullOrWhiteSpace(row.CriterionText)
+                ? string.Join("\n", shown)
+                : string.Join("\n", shown) + "\n" + row.CriterionText;
+            v = v with { Conditions = string.Join("\n", shown) };
+        }
         if (problems.Count > 0)
-            v = v with { Problem = string.Join(". ", problems) + ". 현행 원문으로 기준을 다시 확인할 때까지 자동 판정하지 않습니다." };
+            v = v with { Problem = string.Join(" / ", problems) + " — 판정 보류" };
         return v;
     }
 
@@ -323,21 +358,66 @@ public sealed class ReviewEngine
     /// 면적: <see cref="ItemScreen.AreaBasis"/>가 "work"면 신축은 연면적·그 밖에는 증가 연면적, "total"이면 공사 뒤 연면적 전체.
     /// 면적이 늘지 않는 리모델링·용도변경은 신축·증축이 아니다.
     /// </summary>
+    private static readonly Regex ActionRunRx = new(
+        @"(?:신축|증축|개축|재축|이전|대수선|리모델링|용도변경)(?:\s*(?:ㆍ|·|,|또는|및)\s*(?:신축|증축|개축|재축|이전|대수선|리모델링|용도변경))*",
+        RegexOptions.Compiled);
+
+    /// <summary>
+    /// 원문 구절의 행위 낱말 — “신축ㆍ증축 또는 개축”처럼 이어진 묶음 단위로 읽는다. “이전”은 “그 이전”처럼 다른 뜻이 있어
+    /// 다른 행위 낱말과 한 묶음일 때만 센다.
+    /// </summary>
+    internal static List<(string Word, string Phrase)> ActionWordsIn(IEnumerable<string> phrases)
+    {
+        var found = new List<(string, string)>();
+        foreach (var text in phrases)
+            foreach (Match m in ActionRunRx.Matches(text))
+            {
+                var words = Regex.Matches(m.Value, "신축|증축|개축|재축|이전|대수선|리모델링|용도변경").Select(x => x.Value).ToList();
+                if (words.Count == 1 && words[0] == "이전") continue;
+                foreach (var w in words) found.Add((w, m.Value));
+            }
+        // 사유에 실을 구절 = 원문 묶음들(같은 묶음은 한 번) — “신축ㆍ증축 또는 개축”, BEMS는 “신축 · 증축”
+        var runs = found.Select(x => x.Item2).Distinct().ToList();
+        // 다른 묶음 안에 든 짧은 묶음("증축" ⊂ "신축ㆍ증축")은 뺀다 — 같은 낱말이 두 번 보이지 않게
+        runs = runs.Where(r => !runs.Any(o => o != r && o.Contains(r, StringComparison.Ordinal))).ToList();
+        var phrase = string.Join(" · ", runs);
+        return found.Select(x => (x.Item1, phrase)).ToList();
+    }
+
     internal static (string Reason, string Calculation)? ScreenOut(ItemScreen s, ProjectInput p, ScreenValues v)
     {
         var isNew = p.Mode == ProjectMode.신축;
-        var workArea = isNew ? p.GrossFloorArea : Math.Max(0, p.GrossFloorAreaDelta);
+        // 개축·재축·이전(법 제2조제1항제8호 "건축")은 면적이 늘지 않아도 건축이다. 다시 짓는 부분의 면적은 입력에 없고
+        // 공사 뒤 연면적이 그 위 한도 — "못 미침"만 정할 수 있다.
+        var rebuild = p.Mode is ProjectMode.개축 or ProjectMode.재축 or ProjectMode.이전;
+        var workArea = isNew || rebuild ? p.GrossFloorArea : Math.Max(0, p.GrossFloorAreaDelta);
         var useTotal = s.AreaBasis == "total";
         var area = useTotal ? p.GrossFloorArea : workArea;
-        var areaLabel = useTotal || isNew ? "연면적" : "증가 연면적";
-        var noWork = s.NewWorkOnly && !isNew && workArea <= 0;
+        var areaLabel = useTotal || isNew ? "연면적" : rebuild ? $"{p.Mode} 부분 연면적(≤ 공사 뒤)" : "증가 연면적";
         var reasons = new List<string>();
         var calcs = new List<string>();
 
+        // 원문이 정한 대상 행위(6단계): 이 사업의 행위가 그 낱말에 없으면 대상 아님.
+        // 리모델링(법 제2조①10호 = 대수선 또는 일부 증축·개축)은 증축 면적이 있으면 증축으로 본다.
+        var outOfActs = false;
+        if (s.NewWorkOnly && v.Actions.Count > 0 && !isNew)
+        {
+            var mine = p.Mode.ToString();
+            var inActs = v.Actions.Contains(mine)
+                         || p.Mode == ProjectMode.리모델링 && (v.Actions.Contains("증축") && p.GrossFloorAreaDelta > 0 || v.Actions.Contains("개축"));
+            if (!inActs)
+            {
+                outOfActs = true;
+                reasons.Add($"{p.Mode} — 원문 대상 행위({v.ActionPhrase}) 아님");
+            }
+        }
+        var noWork = !outOfActs && s.NewWorkOnly && !isNew && !rebuild && workArea <= 0;
+
+        // 사유·산정은 검토서 말투로 짧게 — 판정을 가른 사실만 적는다(11-23 사용자: "~에 해당하며…" 같은 설명문 금지).
         if (noWork)
-            reasons.Add($"{p.Mode} 공사로 면적 증가가 없어 신축·증축 등 대상 행위가 아닙니다");
+            reasons.Add($"{p.Mode} — 면적 증가 없음");
         if (s.PublicOnly && !p.IsPublic)
-            reasons.Add("민간 건축물입니다(건축주가 국가·지방자치단체·공공기관이 아님) — 공공 건축물만 의무 대상");
+            reasons.Add("민간 건축주 — 공공 건축물만 대상");
 
         // 숫자 요건 — 프로젝트 값을 알 수 있는 것만 비교한다(모르면 거르지 않는다).
         var checks = new List<(bool Below, string Reason)>();
@@ -345,11 +425,13 @@ public sealed class ReviewEngine
         if (v.MinArea is double minA)
         {
             specified++;
-            if (!noWork)
+            if (!noWork && !outOfActs)
             {
                 var below = v.AreaExclusive ? area <= minA : area < minA;
-                calcs.Add($"{areaLabel} {area:#,##0.00} ㎡ {(below ? "<" : "≥")} {minA:#,##0.##} ㎡");
-                checks.Add((below, $"{areaLabel} {area:#,##0.00}㎡로 기준 {minA:#,##0.##}㎡ {(v.AreaExclusive ? "이하" : "미만")}"));
+                var text = $"{areaLabel} {area:#,##0.00}㎡ {(below ? (v.AreaExclusive ? "≤" : "<") : (v.AreaExclusive ? ">" : "≥"))} {minA:#,##0.##}㎡";
+                calcs.Add(text);
+                // 개축·재축·이전의 "넘음"은 위 한도라 결론이 아니다(다시 짓는 부분이 작을 수 있다).
+                if (below || !rebuild || useTotal) checks.Add((below, text));
             }
         }
         if (v.MinFloors is double minF)
@@ -358,8 +440,9 @@ public sealed class ReviewEngine
             if (p.PlannedFloorsAbove > 0)
             {
                 var below = p.PlannedFloorsAbove < minF;
-                calcs.Add($"지상 {p.PlannedFloorsAbove}층 {(below ? "<" : "≥")} {minF:0}층");
-                checks.Add((below, $"지상 {p.PlannedFloorsAbove}층으로 기준 {minF:0}층 미만"));
+                var text = $"지상 {p.PlannedFloorsAbove}층 {(below ? "<" : "≥")} {minF:0}층";
+                calcs.Add(text);
+                checks.Add((below, text));
             }
         }
         if (v.MinHeight is double minH)
@@ -369,8 +452,9 @@ public sealed class ReviewEngine
                     System.Globalization.CultureInfo.InvariantCulture, out var height) && height > 0)
             {
                 var below = v.HeightExclusive ? height <= minH : height < minH;
-                calcs.Add($"높이 {height:0.##} m {(below ? (v.HeightExclusive ? "≤" : "<") : (v.HeightExclusive ? ">" : "≥"))} {minH:0.##} m");
-                checks.Add((below, $"높이 {height:0.##}m로 기준 {minH:0.##}m {(v.HeightExclusive ? "이하" : "미만")}"));
+                var text = $"높이 {height:0.##}m {(below ? (v.HeightExclusive ? "≤" : "<") : (v.HeightExclusive ? ">" : "≥"))} {minH:0.##}m";
+                calcs.Add(text);
+                checks.Add((below, text));
             }
         }
 
@@ -380,7 +464,94 @@ public sealed class ReviewEngine
         if (numericOut) reasons.AddRange(checks.Where(c => c.Below).Select(c => c.Reason));
 
         if (reasons.Count == 0) return null;
-        return (string.Join(". ", reasons) + ". 따라서 해당 없음.", string.Join(" / ", calcs));
+        return (string.Join(" / ", reasons), string.Join(" / ", calcs));
+    }
+
+    /// <summary>
+    /// 요약표 "설계 기준" 칸에 싣는 프로젝트 사실 — 대상 요건(행위·주체·규모)에 맞춰 이 사업의 값을 한 줄로 적는다.
+    /// 거르기 결과와 상관없이 늘 적는다(예: "신축 · 민간 · 연면적 2,484.43㎡ ≥ 1,000㎡").
+    /// </summary>
+    internal static string ScreenFacts(ItemScreen s, ProjectInput p, ScreenValues v)
+    {
+        var facts = new List<string>();
+        if (s.NewWorkOnly) facts.Add(p.Mode.ToString());
+        if (s.PublicOnly) facts.Add(p.IsPublic ? "공공" : "민간");
+        var isNew = p.Mode == ProjectMode.신축;
+        var rebuild = p.Mode is ProjectMode.개축 or ProjectMode.재축 or ProjectMode.이전;
+        var useTotal = s.AreaBasis == "total";
+        var area = useTotal ? p.GrossFloorArea : (isNew || rebuild ? p.GrossFloorArea : Math.Max(0, p.GrossFloorAreaDelta));
+        var areaLabel = useTotal || isNew ? "연면적" : rebuild ? $"{p.Mode} 부분 연면적(≤ 공사 뒤)" : "증가 연면적";
+        if (v.ActionPhrase is { Length: > 0 } acts && s.NewWorkOnly) facts.Add($"원문 대상 행위: {acts}");
+        if (v.MinArea is double minA)
+        {
+            var below = v.AreaExclusive ? area <= minA : area < minA;
+            facts.Add($"{areaLabel} {area:#,##0.00}㎡ {(below ? (v.AreaExclusive ? "≤" : "<") : (v.AreaExclusive ? ">" : "≥"))} {minA:#,##0.##}㎡");
+        }
+        if (v.MinFloors is double minF && p.PlannedFloorsAbove > 0)
+            facts.Add($"지상 {p.PlannedFloorsAbove}층 {(p.PlannedFloorsAbove < minF ? "<" : "≥")} {minF:0}층");
+        if (v.MinHeight is double minH && double.TryParse(p.PlannedHeight, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var h) && h > 0)
+        {
+            var below = v.HeightExclusive ? h <= minH : h < minH;
+            facts.Add($"높이 {h:0.##}m {(below ? (v.HeightExclusive ? "≤" : "<") : (v.HeightExclusive ? ">" : "≥"))} {minH:0.##}m");
+        }
+        return string.Join(" · ", facts);
+    }
+
+    /// <summary>
+    /// 요약표 두 칸을 마무리한다(검토서 서식: 법적 기준 = 원문 구절, 설계 기준 = 이 사업의 값·산정식).
+    /// <list type="bullet">
+    /// <item>법적 기준이 비었으면 판정 근거로 확인된 원문 문구(「…」)를 싣는다.</item>
+    /// <item>설계 기준: 정량 항목은 산정식 그대로. 그 밖에는 프로젝트 사실(<paramref name="facts"/>) + 판정 사유 첫 줄.
+    ///       대상 요건으로 거른 항목은 사실 줄만(사유가 같은 내용이다).</item>
+    /// </list>
+    /// </summary>
+    internal static void FinishSummaryCells(ReviewRow row, string? facts, bool screenedOut, string? conditions = null)
+    {
+        if (row.Item.Judgment == JudgmentType.Quantitative) return;
+        // 해당없음이면 조례 수치(이격거리·인동거리 등)는 싣지 않고 대상 요건 구절만 — 적용되지 않는 기준값은 칸만 길게 한다.
+        if (row.Applicability == Applicability.해당없음 && !string.IsNullOrWhiteSpace(conditions)) row.CriterionText = conditions;
+        var (head, quote) = SplitReason(row.Reason);
+        if (string.IsNullOrWhiteSpace(row.CriterionText) && quote is not null) row.CriterionText = $"「{quote}」";
+        var lines = new List<string>();
+        if (!string.IsNullOrWhiteSpace(facts)) lines.Add(facts);
+        if (!screenedOut || lines.Count == 0) { if (head.Length > 0) lines.Add(head); }
+        row.CalculationText = lines.Count > 0 ? string.Join("\n", lines) : row.CalculationText;
+    }
+
+    /// <summary>
+    /// 주차 비율 원문 발췌에서 비율 구절만 떼어 낸다 — "…부설주차장 주차대수의 100분의 3 이상을 장애인 전용주차구획…(조례 제18조)"
+    /// → "부설주차장 주차대수의 100분의 3 이상". 원문의 이어진 부분 그대로이며, 못 찾으면 출처 괄호만 뗀 발췌 전체.
+    /// </summary>
+    internal static string RatioPhrase(string excerpt)
+    {
+        var body = System.Text.RegularExpressions.Regex.Replace(excerpt, @"\s*\([^()]*\)\s*$", "");
+        var m = System.Text.RegularExpressions.Regex.Matches(body,
+            @"(?<![가-힣])(?:[가-힣]+\s+(?=[가-힣]+의))?(?:[가-힣]+의\s*)?(?:[0-9]+\s*분의\s*[0-9.]+|[0-9.]+\s*(?:퍼센트|%|％))\s*이상");
+        return m.Count > 0 ? m[^1].Value.Trim() : body.Trim();
+    }
+
+    /// <summary>
+    /// 조례에서 읽은 기준 문구 끝의 출처 줄("(대전광역시 건축 조례 [별표 3])")을 뗀다 —
+    /// 요약표는 "대상" 칸에 근거 법규가 있어 같은 이름을 두 번 쓰지 않는다. 출처는 상세 인용에 그대로 남는다.
+    /// </summary>
+    internal static string WithoutSourceLine(string text)
+    {
+        var lines = text.Split('\n').Select(l => l.TrimEnd()).ToList();
+        if (lines.Count > 1 && lines[^1].StartsWith('(') && lines[^1].EndsWith(')')) lines.RemoveAt(lines.Count - 1);
+        return string.Join("\n", lines).Trim();
+    }
+
+    /// <summary>판정 사유를 "사유 본문"과 "근거 원문 문구"로 나눈다(<see cref="CheckEvidence"/>가 붙인 「…」 줄).</summary>
+    internal static (string Head, string? Quote) SplitReason(string? reason)
+    {
+        const string mark = "\n근거 원문: 「";
+        var r = reason ?? "";
+        var i = r.IndexOf(mark, StringComparison.Ordinal);
+        if (i < 0) return (r.Trim(), null);
+        var q = r[(i + mark.Length)..];
+        var end = q.LastIndexOf('」');
+        return (r[..i].Trim(), end >= 0 ? q[..end] : q);
     }
 
     /// <summary>정량 항목의 판정과 산정식 채움. 항목 Id로 계산 결과를 매핑한다.</summary>
@@ -394,9 +565,9 @@ public sealed class ReviewEngine
                 row.Applicability = o.CoverageCompliant is null ? Applicability.확인필요 : Applicability.적용;
                 row.Reason = o.CoverageCompliant switch
                 {
-                    true => $"계획 건폐율 {o.CoverageRatio:0.00}%로 법정 한도 이내.",
-                    false => $"계획 건폐율 {o.CoverageRatio:0.00}%가 법정 한도를 초과! ({p.Zoning.Source})",
-                    null => "법정 건폐율이 입력되지 않았습니다.",
+                    true => $"건폐율 {o.CoverageRatio:0.00}% ≤ {p.Zoning.MaxCoverageRatio:0.00}%",
+                    false => $"건폐율 {o.CoverageRatio:0.00}% > {p.Zoning.MaxCoverageRatio:0.00}% — 초과",
+                    null => "법정 건폐율 미입력",
                 };
                 break;
 
@@ -406,9 +577,9 @@ public sealed class ReviewEngine
                 row.Applicability = o.FloorAreaCompliant is null ? Applicability.확인필요 : Applicability.적용;
                 row.Reason = o.FloorAreaCompliant switch
                 {
-                    true => $"계획 용적률 {o.FloorAreaRatio:0.00}%로 법정 한도 이내.",
-                    false => $"계획 용적률 {o.FloorAreaRatio:0.00}%가 법정 한도를 초과! ({p.Zoning.Source})",
-                    null => "법정 용적률이 입력되지 않았습니다.",
+                    true => $"용적률 {o.FloorAreaRatio:0.00}% ≤ {p.Zoning.MaxFloorAreaRatio:0.00}%",
+                    false => $"용적률 {o.FloorAreaRatio:0.00}% > {p.Zoning.MaxFloorAreaRatio:0.00}% — 초과",
+                    null => "법정 용적률 미입력",
                 };
                 break;
 
@@ -424,13 +595,13 @@ public sealed class ReviewEngine
                 // "법적 기준"은 원문 발췌 — 설치기준(조례 별표)과, 비율을 읽은 시행령·시행규칙·조례 문구.
                 var criteria = new List<string>();
                 if (row.CriterionText is { Length: > 0 } existing) criteria.Add(existing);
-                else criteria.Add($"시설면적 {p.Parking.AreaPerSpace:0.00} ㎡ 당 1대 ({p.Parking.Source})");
-                // 요약 칸에는 비율을 정한 문구 하나씩만, 범위·대상 규모·끝수까지 담은 원문 전부는 상세 검토 인용으로 싣는다.
+                else criteria.Add($"시설면적 {p.Parking.AreaPerSpace:0.00} ㎡ 당 1대");
+                // 요약 칸에는 비율 구절만("주차대수의 100분의 3 이상"), 범위·대상 규모·끝수까지 담은 원문 전부는 상세 검토 인용으로 싣는다.
                 foreach (var (label, ratio) in new (string, ParkingRatio?)[]
                              { ("장애인전용", p.Parking.Disabled), ("확장형", p.Parking.Expanded), ("친환경", p.Parking.Eco) })
                 {
                     if (ratio is null) continue;
-                    if (ratio.RatioExcerpt.Length > 0) criteria.Add($"[{label}] {ratio.RatioExcerpt}");
+                    if (ratio.RatioExcerpt.Length > 0) criteria.Add($"{label}: {RatioPhrase(ratio.RatioExcerpt)}");
                     if (ratio.Excerpt.Length > 0 && row.Citations.All(c => c.Title != $"{label} 주차 — 비율·대상 규모·끝수 원문"))
                         row.Citations.Add(new CitedArticle(ratio.Basis.Split('\n')[0], "-",
                             $"{label} 주차 — 비율·대상 규모·끝수 원문", ratio.Excerpt.Replace("\n", "\n\n"), ""));
@@ -441,10 +612,10 @@ public sealed class ReviewEngine
                 if (o.Parking.DisabledSpaces is int d) parts.Add($"장애인전용 {d}대 이상");
                 if (o.Parking.ExpandedSpaces is int x) parts.Add($"확장형 {x}대 이상");
                 if (o.Parking.EcoSpaces is int e) parts.Add($"친환경 전용주차구역 {e}대 이상");
-                row.Reason = string.Join(", ", parts) + ".";
+                row.Reason = string.Join(", ", parts);
                 var open = new[] { p.Parking.Disabled?.Note, p.Parking.Expanded?.Note, p.Parking.Eco?.Note }
                     .Where(n => !string.IsNullOrEmpty(n)).ToList();
-                if (open.Count > 0) row.Reason += " ※ 원문에서 정하지 못한 부분: " + string.Join(" / ", open);
+                if (open.Count > 0) row.Reason += " ※ 원문 미확인: " + string.Join(" / ", open);
                 break;
             }
 
@@ -650,9 +821,12 @@ public sealed class ReviewEngine
         return matches;
     }
 
+    /// <summary>낱말이 가장 많이 나오는 조문 하나. "|"로 여러 낱말을 주면 나온 횟수를 더한다(띄어쓰기는 무시).</summary>
     private static List<Article>? MostMentions(IEnumerable<Article> articles, string keyword)
     {
-        var best = articles.Select(a => (Art: a, Hits: CountOf(a.Body, keyword)))
+        var words = keyword.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(w => w.Replace(" ", "")).ToList();
+        var best = articles.Select(a => (Art: a, Hits: words.Sum(w => CountOf(a.Body.Replace(" ", ""), w))))
             .Where(x => x.Hits > 0).OrderByDescending(x => x.Hits).Select(x => x.Art).FirstOrDefault();
         return best is null ? null : new List<Article> { best };
     }
@@ -674,13 +848,12 @@ public sealed class ReviewEngine
             if (standard.CriterionText(project.PrimaryUse, project.SiteArea) is string criterion)
             {
                 Report($"공개공지 비율: {standard.Basis}");
-                row.CriterionText = criterion;
-                row.CalculationText ??= standard.For(project.PrimaryUse)?.Text;
+                row.CriterionText = WithoutSourceLine(criterion);
             }
             else if (standard.Note is not null)
             {
                 Report($"공개공지 비율: {standard.Basis} — 표가 이미지라 읽지 못함");
-                row.CriterionText = $"{standard.Note}\n({standard.Basis})";
+                row.CriterionText = standard.Note;
             }
             return;
         }
@@ -698,7 +871,7 @@ public sealed class ReviewEngine
             if (standard.CriterionText() is not string criterion) continue;
 
             Report($"일조 높이제한: {standard.Basis}");
-            row.CriterionText = criterion;
+            row.CriterionText = WithoutSourceLine(criterion);
             return;
         }
     }
@@ -736,14 +909,26 @@ public sealed class ReviewEngine
 
         var decree = await GetLawCachedAsync("건축법 시행령", LawTarget.Law, ct);
         var standard = SetbackStandardResolver.ResolveChain(ordinances, decree);
-        var matched = standard.MatchedFor(project.PrimaryUse);
-        if (matched.Count == 0) return;
+        // "제2종 근린생활시설(휴게음식점)"처럼 업종이 붙으면 표의 용도 칸과 맞지 않는다 — 호 이름으로도 찾는다.
+        var useKey = System.Text.RegularExpressions.Regex.Replace(project.PrimaryUse ?? "", @"\s*\([^()]*\)\s*$", "");
+        if (standard.Rules.Any(r => r.Mentions(project.PrimaryUse ?? ""))) useKey = project.PrimaryUse ?? "";
+        var matched = standard.MatchedFor(useKey);
+        if (matched.Count == 0)
+        {
+            // 조례 별표를 읽었는데 이 용도 행도 "그 밖의 건축물" 행도 없다 — 표 전체를 인용해 사람이(규칙 판정이) 볼 수 있게 한다.
+            if (standard.Rules.Count > 0 && standard.Note is null && standard.SourceName.Contains("조례"))
+                row.Citations.Add(new CitedArticle(standard.SourceName, "-",
+                    $"[{standard.AnnexLabel}] 대지 안의 공지 기준 — 이 용도 행 없음",
+                    string.Join("\n", standard.Rules.Select(r => r.CitationLine)),
+                    standard.EffectiveDate));
+            return;
+        }
 
         Report($"대지 안의 공지 기준: {standard.Basis}");
-        row.CriterionText = standard.CriterionText(project.PrimaryUse) ?? row.CriterionText;
+        row.CriterionText = standard.CriterionText(useKey) is { } sbText ? WithoutSourceLine(sbText) : row.CriterionText;
 
         var body = new StringBuilder();
-        foreach (var rule in matched) body.AppendLine(rule.Text);
+        foreach (var rule in matched) body.AppendLine(rule.CitationLine);
         if (matched.Any(r => r.HasProviso))
             body.AppendLine("\n※ 각 행의 괄호 안 단서(제외 규정)에 해당하는지 확인해야 합니다.");
         if (standard.Note is not null) body.AppendLine($"\n※ {standard.Note}");
@@ -967,4 +1152,17 @@ public sealed class ReviewResult
     public List<ReviewRow> Rows { get; } = new();
     /// <summary>검토에 사용된 법령과 시행일자 — "검토법규" 목록이 된다.</summary>
     public Dictionary<string, string> ReviewedLaws { get; } = new();
+}
+
+/// <summary>
+/// 여러 검토가 함께 쓰는 법령 본문·조례 위치 보관소. 동시에 여러 요청이 써도 되게 ConcurrentDictionary.
+/// 만든 지 <see cref="MaxAge"/>가 지나면 쓰는 쪽이 새로 만든다(법령은 바뀐다 — 오래 들고 있지 않는다).
+/// </summary>
+public sealed class ReviewCache
+{
+    public static readonly TimeSpan MaxAge = TimeSpan.FromHours(12);
+    public DateTime CreatedUtc { get; } = DateTime.UtcNow;
+    public bool Expired => DateTime.UtcNow - CreatedUtc > MaxAge;
+    public System.Collections.Concurrent.ConcurrentDictionary<string, LawText?> Laws { get; } = new();
+    public System.Collections.Concurrent.ConcurrentDictionary<string, LocatedOrdinance?> Located { get; } = new();
 }

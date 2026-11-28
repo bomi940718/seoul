@@ -454,6 +454,31 @@ function recalc(opts) {
   recalcQuiet = !!opts?.quiet;
   clearTimeout(recalcTimer);
   recalcTimer = setTimeout(doRecalc, 150);
+  clearTimeout(renderWorkInfo.t);
+  renderWorkInfo.t = setTimeout(renderWorkInfo, 600);
+}
+
+// ── 업무 유형(6-A) — 정의 · 허가/신고 · 건축사 설계 (건축법 제2조·제14조·제23조, 시행령 제2조·제3조의2·제11조·제18조 원문) ──
+const WORK_TONE = { 허가: "permit", 신고: "report", 조건부: "cond", "건축사 설계": "permit", "설계 의무 없음": "report", "해당 없음": "na", "확인 필요": "check" };
+async function renderWorkInfo() {
+  const host = $("#workInfo");
+  if (!host) return;
+  let d;
+  try {
+    d = await (await fetch("/api/worktype", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildProjectPayload()) })).json();
+  } catch { host.innerHTML = ""; return; }
+  if (!d.ok) { host.innerHTML = `<div class="wi-row"><span class="sub">${esc(d.message)}</span></div>`; return; }
+  const line = (k, l) => `<div class="wi-row"><span class="wi-k">${k}</span>
+      <span class="bf-pill wi-${WORK_TONE[l.result] || "check"}">${esc(l.result)}</span>
+      <span class="wi-why">${esc(l.why)}</span> <span class="sub">${esc(l.where)}</span>
+      ${l.quote ? `<details class="wi-q"><summary>원문</summary><blockquote>${esc(l.quote)}</blockquote></details>` : ""}</div>`;
+  host.innerHTML = `<div class="wi-head"><b>업무 유형 — ${esc(d.mode)}</b>
+      <details class="wi-def"><summary>정의(원문) ${d.definition.length}</summary>${d.definition.map((x) =>
+        `<div class="sub"><b>${esc(x.where)}</b></div><blockquote>${esc(x.text)}</blockquote>`).join("")}</details></div>`
+    + line("허가 · 신고", d.procedure) + line("건축사 설계", d.design)
+    + (d.notes.length ? `<details class="wi-def"><summary>함께 볼 원문 ${d.notes.length}</summary>${d.notes.map((x) =>
+        `<div class="sub"><b>${esc(x.where)}</b></div><blockquote>${esc(x.text)}</blockquote>`).join("")}</details>` : "");
 }
 
 async function doRecalc() {
@@ -729,6 +754,7 @@ function applyLookup(d, inputAddress) {
   if (d.registerError) regNote = ` / 건축물대장: ${d.registerError}`;
   else if (reg && !reg.hasBuildings) regNote = " / 건축물대장: 등록된 건축물 없음(빈 땅이거나 미등재)";
   else if (reg && state.mode === "신축") regNote = ` / 건축물대장: 기존 건축물 ${reg.buildings.length}개동 있음 — 리모델링·증축·용도변경이면 위 모드를 바꾸세요`;
+  // 신축이어도 대장에 건물이 있으면 면적표를 기존 층별 용도·면적으로 채운다(철거 전 현황 — 11-23 사용자 결정).
 
   applyParkingBasis();
   status(`자동조회 완료 — ${d.province} ${d.city} / 지목 ${d.category || "-"} / ${d.zones.length}개 지역·지구${addrNote}${limitNote}${parkNote}${useNote}${regNote}`);
@@ -736,7 +762,9 @@ function applyLookup(d, inputAddress) {
   recalc({ quiet: true });   // 완료 메시지를 "계산 갱신됨"으로 덮지 않는다
 
   // 기존 건축물 공사면 대장 값(변경전)이 출발점이다 — 같은 조회에서 받아 온 것을 바로 채운다.
-  if (state.mode !== "신축" && reg?.hasBuildings) applyRegister(reg, { auto: true });
+  // 신축도 면적표만 채운다(새로 지을 건물에 맞게 고쳐 쓰는 출발점).
+  if (reg?.hasBuildings) applyRegister(reg, { auto: true });
+  historySave();   // 이전 조회(사이드바)에 이 주소를 남긴다
 }
 
 /// 용도지역 허용·불허 용도 (시행령 별표 + 도시계획 조례 별표). 지구단위계획 값이 들어 있으면 덮지 않는다 —
@@ -771,11 +799,15 @@ function applyRegister(d, { auto }) {
   const ref = mains.length ? mains : bs;
   const f2 = (v) => (v == null ? "" : Number(v).toFixed(2));
   const sum = (xs) => xs.reduce((s, x) => s + (x || 0), 0);
+  // 신축은 설계개요에 변경전 열이 없다 — 면적표만 기존 층별 용도·면적으로 채운다(철거 전 현황).
+  const newBuild = state.mode === "신축";
 
   // 면적표에 이미 사람이 넣은 값이 있으면 묻고 덮는다(같은 땅을 다시 조회한 경우 등).
   const fillFloors = !floorsHaveData() ||
-    confirm("각 층별 면적표에 이미 값이 있습니다.\n건축물대장 층별 용도·면적으로 다시 채울까요?\n(취소하면 설계개요 변경전 칸만 채웁니다)");
+    confirm("각 층별 면적표에 이미 값이 있습니다.\n건축물대장 층별 용도·면적으로 다시 채울까요?\n"
+      + (newBuild ? "(취소하면 면적표를 그대로 둡니다)" : "(취소하면 설계개요 변경전 칸만 채웁니다)"));
 
+  if (!newBuild) {
   // 설계개요 변경전 열
   setCell("buildingArea", "before", f2(d.totalBuildingArea));
   const above = Math.max(...ref.map((b) => b.floorsAbove || 0));
@@ -789,11 +821,12 @@ function applyRegister(d, { auto }) {
   setCell("parkingType", "before", `${pmech ? "자주식+기계식" : "자주식"} (대장: 옥내 ${pin}대, 옥외 ${pout}대)`);
   setCell("parkingIn", "before", `${pin} 대`);
   if (!state.project.primaryUse && ref[0]?.mainUse) setField("primaryUse", ref[0].mainUse);
-  showUseHint();
   // 변경후는 변경전과 같게 채워 둔다(리모델링은 대부분 그대로) — 바뀌는 것만 증감이나 변경후를 고친다.
   setCell("buildingArea", "delta", "");
   for (const k of ["buildingArea", "scale", "height"])
     if (!String(state.values[k]?.after || "").trim() && state.values[k]?.before) setCell(k, "after", state.values[k].before);
+  }
+  showUseHint();
 
   // 각 층별 면적표 — 대장의 층별개요를 아래층부터. 변경후 용도·면적은 변경전과 같게(증감 0) 시작.
   let rows = 0, floorSum = 0;
@@ -822,7 +855,9 @@ function applyRegister(d, { auto }) {
   const msg = `건축물대장 — ${bs.length}개동(${ref[0]?.mainUse || ""}${ref[0]?.structure ? ", " + ref[0].structure : ""})`
     + ` / 건축면적 ${fmt(d.totalBuildingArea)}㎡ · 연면적 ${fmt(d.totalGrossFloorArea)}㎡`
     + (approval ? ` / 사용승인 ${approval}` : "")
-    + (fillFloors ? ` / 면적표 ${rows}행(변경전) 채움 — 바뀌는 것만 증감(±) 입력` : " / 면적표는 그대로 둠")
+    + (!fillFloors ? " / 면적표는 그대로 둠"
+      : newBuild ? ` / 면적표 ${rows}행을 기존 건축물(철거 전 현황)로 채움 — 새로 지을 건물에 맞게 고치세요`
+      : ` / 면적표 ${rows}행(변경전) 채움 — 바뀌는 것만 증감(±) 입력`)
     + check;
   status(auto ? $("#status").textContent + " / " + msg : msg);
   renderDocs();
@@ -1141,6 +1176,7 @@ $("#modes").addEventListener("click", (e) => {
   renderScaleTable();  // 건축면적 변경후 칸이 증감(±) 입력으로 바뀐다
   renderAreaTable();   // 증감 표시가 모드에 따라 달라진다
   recalc();            // 기준 열(계획/변경후)이 바뀌므로 다시 계산한다
+  renderWorkInfo();    // 업무 유형 정의·절차(6-A)
   status(`${state.mode} 모드`);
   // 주소 조회를 신축 모드에서 해 뒀다면, 기존 건축물 모드로 바꾸는 순간 대장 값을 채운다.
   if (state.mode !== "신축" && state.docs?.register?.hasBuildings && !hasBeforeValues())
@@ -1154,6 +1190,12 @@ $("#tabs").addEventListener("click", (e) => {
   b.classList.add("active");
   $("#page-" + b.dataset.page).classList.add("active");
   if (b.dataset.page === "docs") { renderDocs(); judgeAfterUses(); }
+  if (b.dataset.page === "summary") fitTextColumns("#summaryBody");   // 숨어 있을 때는 폭을 못 잰다
+  if (b.dataset.page === "cert") fitTextColumns("#certBody");
+  if (b.dataset.page === "bf") renderBf();
+  if (b.dataset.page === "fire") renderFire();
+  if (b.dataset.page === "sewage") renderSewage();
+  if (b.dataset.page === "kbc") renderKbc();
 });
 
 // ── 검토 실행 ────────────────────────────────────────────────
@@ -1198,11 +1240,19 @@ async function pollReview(jobId, stage = "basic") {
       return;
     }
     $("#runBar").style.width = "100%";
+    // 변경 재검토(6-C): 같은 주소의 지난 결과와 견줘 바뀐 판정만 따로 보인다.
+    const addr = (state.project.lookedUpAddress || state.project.siteAddress || "").trim();
+    // 지난 결과의 주소를 모르면(예전 저장본) 견주지 않는다 — 다른 땅의 결과와 견주게 된다.
+    state.changes = state.result && state.resultAddress && state.resultAddress === addr
+      ? diffResults(state.result, d.result, stage) : null;
+    state.resultAddress = addr;
     // 상세검토는 상세 탭만 갱신한다(기본 검토 결과를 지우지 않는다).
+    state.result = d.result;
     if (stage === "detail") renderDetails(d.result.details);
     else renderResult(d.result);
-    state.result = d.result;
+    renderChanges();
     state.amendments = null;   // 방금 현행 법령으로 다시 검토했다
+    historySave();             // 이전 조회 항목에 검토 결과까지 남긴다
     const c = d.result.counts;
     $("#runCurrent").textContent = `완료 — 적용 ${c.적용} · 해당없음 ${c.해당없음} · 확인필요 ${c.확인필요}`;
     status(`검토 완료 — ${c.total}항목 (적용 ${c.적용} / 해당없음 ${c.해당없음} / 확인필요 ${c.확인필요})`);
@@ -1391,9 +1441,83 @@ async function checkAmendments(projectName) {
 
     state.amendments = new Map(d.changed.map((c) => [c.name, c]));
     renderResult(state.result);   // 표에 개정 표시를 입힌다
+    checkArticleChanges();        // 바뀐 법령의 인용 조문을 하나씩(6-C)
     status(`${projectName} — 검토 후 개정된 법규 ${d.changed.length}건: `
       + d.changed.map((c) => c.name).join(", ") + " (다시 검토하세요)");
   } catch { /* 개정 확인 실패가 불러오기를 막으면 안 된다 */ }
+}
+
+// ── 변경 재검토(6-C) ─────────────────────────────────────────
+/// 지난 결과와 이번 결과를 항목 id로 견준다 — 판정이 바뀐 것 · 사유만 바뀐 것 · 새로 생긴 것 · 빠진 것.
+/// 상세검토만 다시 돌렸으면 상세 항목끼리만 견준다. 사람이 고친 판정(state.edits)은 견주지 않는다(엔진 결과끼리).
+function resultRows(r, stage) {
+  if (!r) return new Map();
+  const pools = stage === "detail" ? [(r.details || []).flatMap((g) => g.items || [])]
+    : [r.summary, r.cert, r.district, r.site, (r.details || []).flatMap((g) => g.items || [])];
+  return new Map(pools.flat().filter(Boolean).map((x) => [x.id, x]));
+}
+function diffResults(prev, cur, stage) {
+  const a = resultRows(prev, stage), b = resultRows(cur, stage);
+  const head = (x) => String(x.reason || "").split("\n근거 원문: 「")[0].trim();
+  const out = [];
+  for (const [id, x] of b) {
+    const p = a.get(id);
+    if (!p) out.push({ id, title: x.title, kind: "새 항목", to: x.verdict });
+    else if (p.verdict !== x.verdict) out.push({ id, title: x.title, kind: "판정", from: p.verdict, to: x.verdict, why: head(x) });
+    else if (head(p) !== head(x)) out.push({ id, title: x.title, kind: "사유", to: x.verdict, from: head(p), why: head(x) });
+  }
+  for (const [id, p] of a) if (!b.has(id)) out.push({ id, title: p.title, kind: "빠진 항목", from: p.verdict });
+  return { at: new Date().toLocaleString("ko-KR"), items: out };
+}
+/// 요약 검토서 위 띠 + 줄마다 "바뀜" 표시.
+function renderChanges() {
+  const host = $("#changeBanner");
+  if (!host) return;
+  const ch = state.changes;
+  $$(".chg-mark").forEach((el) => el.remove());
+  if (!ch) { host.hidden = true; articleMarks(); return; }
+  host.hidden = false;
+  const main = ch.items.filter((c) => c.kind !== "사유");          // 판정이 바뀌었거나 새로 생기거나 빠진 항목
+  const wording = ch.items.filter((c) => c.kind === "사유");       // 판정은 같고 사유 글만 다른 항목
+  const li = (c) => `<li><b>${esc(c.title)}</b> ${c.kind === "판정" ? `${esc(c.from)} → <b>${esc(c.to)}</b>${c.why ? ` — ${esc(c.why)}` : ""}`
+      : c.kind === "사유" ? `(${esc(c.to)}) 지난: ${esc(c.from)} / 이번: ${esc(c.why)}` : `${esc(c.kind)} ${esc(c.to || c.from || "")}`}</li>`;
+  host.innerHTML = (main.length
+      ? `<b>변경 재검토</b> — 지난 검토 대비 판정이 바뀐 항목 ${main.filter((c) => c.kind === "판정").length}건`
+        + `${main.some((c) => c.kind !== "판정") ? ` · 새로 생기거나 빠진 항목 ${main.filter((c) => c.kind !== "판정").length}건` : ""}<ul>${main.map(li).join("")}</ul>`
+      : `<b>변경 재검토</b> — 지난 검토와 판정이 모두 같습니다.`)
+    + (wording.length ? `<details class="chg-wording"><summary>판정은 같고 사유 글만 다른 항목 ${wording.length}건 (AI 판정 사유는 실행마다 표현이 달라질 수 있음)</summary><ul>${wording.map(li).join("")}</ul></details>` : "");
+  for (const c of main) {
+    const tog = document.querySelector(`.jc-tog[data-card="${CSS.escape(c.id)}"]`);
+    if (tog) tog.insertAdjacentHTML("afterend", `<span class="chg-mark" title="${esc(c.kind)}">바뀜</span>`);
+  }
+  articleMarks();
+}
+function articleMarks() {
+  for (const [id, list] of state.articleChanges || []) {
+    const tog = document.querySelector(`.jc-tog[data-card="${CSS.escape(id)}"]`);
+    if (tog) tog.insertAdjacentHTML("afterend", `<span class="chg-mark amend" title="인용 조문 개정: ${esc([...new Set(list)].join(", "))}">조문 개정</span>`);
+  }
+}
+
+/// 법령이 바뀌었으면(시행일) 인용 조문을 하나씩 현행과 견준다 — 조문 단위 알림(6-C).
+async function checkArticleChanges() {
+  const r = state.result;
+  if (!r || !state.amendments?.size) return;
+  const rows = [...resultRows(r).values()];
+  const cites = rows.flatMap((x) => (x.citations || []).filter((c) => state.amendments.has(c.law) && /^\d/.test(c.articleNo || ""))
+    .map((c) => ({ id: x.id, law: c.law, articleNo: c.articleNo, body: c.body })));
+  if (!cites.length) return;
+  try {
+    const d = await (await fetch("/api/articles/check", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: cites.map(({ law, articleNo, body }) => ({ law, articleNo, body })) }) })).json();
+    if (!d.ok) return;
+    const changed = new Set(d.items.filter((i) => i.status !== "같음").map((i) => `${i.law}|${i.articleNo}`));
+    state.articleChanges = new Map();
+    for (const c of cites) if (changed.has(`${c.law}|${c.articleNo}`))
+      (state.articleChanges.get(c.id) || state.articleChanges.set(c.id, []).get(c.id)).push(`${c.law} ${c.articleNo.includes("의") ? "제" + c.articleNo.replace("의", "조의") : "제" + c.articleNo + "조"}`);
+    renderChanges();
+    if (state.articleChanges.size) status(`검토 뒤 인용 조문이 바뀐 줄 ${state.articleChanges.size}개 — 줄 앞 「조문 개정」 표시를 보고 다시 검토하세요`);
+  } catch { /* 알림 실패가 불러오기를 막으면 안 된다 */ }
 }
 
 /// 개정된 법규의 비고 칸 문구 ("2026.07.28 시행으로 개정됨").
@@ -1413,20 +1537,25 @@ function renderResult(res) {
 
   // p5 요약 / p6 인증 — 같은 5열 구성
   // 법적기준·설계기준(산정식)·판정·사유는 고칠 수 있다. 대상(근거 조문)은 인용이므로 읽기 전용.
+  // 판정 카드(5-D): 항목 칸의 ▸를 누르면 판정 · 산정 · 근거 원문 위치 · 인용 조문 · 참고 해석이 바로 아래 펼쳐진다.
   const sumRow = (x) => `<tr class="${isEdited(x.id) ? "row-edited" : ""}">
-    <td class="body-cell">${esc(x.title)}</td>
+    <td class="body-cell"><button class="jc-tog" data-card="${esc(x.id)}" title="판정 카드">▸</button>${esc(x.title)}</td>
     <td class="body-cell sub">${esc(x.basis)}</td>
     <td>${editCell(x, "criterion", { ph: "법적 기준" })}</td>
     <td>${editCell(x, "calculation", { fallback: "reason", ph: "산정식 또는 판정 사유" })}</td>
-    <td class="center verdict-cell">${verdictHtml(x)}</td></tr>`;
+    <td class="center verdict-cell">${verdictHtml(x)}</td></tr>
+    <tr class="card-row" data-card-row="${esc(x.id)}" hidden><td colspan="5"></td></tr>`;
   fill("#summaryBody", res.summary, sumRow, 5);
   fill("#certBody", res.cert, sumRow, 5);
+  fitTextColumns("#summaryBody");
+  fitTextColumns("#certBody");
 
   // p6 지구단위계획 / p7 해당 지번 — 구분|항목|내용|적용여부
   fill("#districtBody", res.district, detailRows, 4);
   fill("#siteBody", res.site, detailRows, 4);
 
   renderDetails(res.details);
+  renderChanges();   // 변경 재검토 표시(6-C) — 행을 다시 그리면 다시 붙인다
 }
 
 /// 장별 상세검토 — 법령 하나가 한 행이 되도록 나눠서 어느 법을 적용했는지 바로 보이게 한다.
@@ -1486,6 +1615,142 @@ function citeHtml(x) {
     ${editCell(x, "reason", { cls: "reason-edit", ph: "판정 사유" })}</div>`;
 }
 
+/// 판정 카드(5-D) — 판정 · 산정 · 근거 원문 위치(조·항·호·목과 그 문구) · 인용 조문 · 참고 해석(같은 조문을 인용한 것만).
+function cardHtml(x) {
+  const v = shownValue(x, "verdict") || x.verdict;
+  const head = String(shownValue(x, "reason") || x.reason || "").split("\n근거 원문: 「")[0].trim();
+  // 설계 기준 칸이 비어 판정 사유를 대신 보여 주던 줄은 산정이 따로 없다 — 같은 말을 두 번 쓰지 않는다.
+  const calcRaw = shownValue(x, "calculation") || x.calculation || "";
+  const calc = calcRaw.trim() === head ? "" : calcRaw;
+  const loc = x.location
+    ? `<b>${esc(x.location)}</b>${x.quote ? ` — 「${esc(x.quote)}」` : ""}`
+    : x.quote ? `「${esc(x.quote)}」` : `<span class="sub">원문 문구로 가른 판정이 아님(산정식 또는 건축사 판단)</span>`;
+  const cites = (x.citations || []).filter((c) => c.law !== "법령해석례 (참고)");
+  // 참고 해석은 법령 조문만(조례 조문은 지자체마다 번호가 달라 같은 조문인지 글자로 가를 수 없다).
+  const refTargets = [...new Map(cites.filter((c) => /^\d/.test(c.articleNo || "") && !/조례(\s*시행규칙)?$/.test(c.law))
+    .map((c) => [`${c.law}|${c.articleNo}`, c])).values()].slice(0, 4);
+  return `<div class="jcard">
+    <div class="jc-line"><span class="jc-k">판정</span><span class="v-pill v-${esc(v)}">${esc(v)}</span> ${esc(head)}</div>
+    ${calc ? `<div class="jc-line"><span class="jc-k">산정</span><span class="jc-v">${esc(calc)}</span></div>` : ""}
+    <div class="jc-line"><span class="jc-k">근거 원문 위치</span><span class="jc-v">${loc}</span></div>
+    <details class="jc-cites"><summary>인용 조문 ${cites.length}개</summary>${cites.map((c) => `<div class="cite">
+      <div class="cite-head">${esc(c.law)} ${esc(c.article)}${c.articleTitle ? "(" + esc(c.articleTitle) + ")" : ""}
+        ${c.effectiveDate ? `<span class="sub">[시행 ${esc(c.effectiveDate)}]</span>` : ""}</div>
+      <div class="cite-body">${esc(c.body)}</div></div>`).join("")}</details>
+    <div class="jc-line"><span class="jc-k">참고 해석</span><span class="jc-v jc-refs">${refTargets.length
+      ? `<button class="btn sm ghost" data-ref-load="${encodeURIComponent(JSON.stringify(refTargets.map((c) => [c.law, c.articleNo])))}">같은 조문을 인용한 해석례·질의회신·판례·행정심판 찾기</button>
+         <span class="sub">${refTargets.map((c) => `${esc(c.law)} ${esc(c.article)}`).join(" · ")}</span>`
+      : `<span class="sub">법령 조문 인용이 없는 줄</span>`}</span></div>
+    ${permitLine(refTargets)}
+  </div>`;
+}
+
+/// 허가 당시 법령(6-B) — 기존 건축물 모드이고 대장 허가일이 있으면, 인용 조문을 그날 시행 중이던 판과 견준다.
+function permitLine(targets) {
+  if (state.mode === "신축" || !targets.length) return "";
+  const date = existingPermitDate();
+  if (!date) return `<div class="jc-line"><span class="jc-k">허가 당시 법령</span><span class="jc-v sub">건축물대장 허가일이 없어 견주지 못함</span></div>`;
+  return `<div class="jc-line"><span class="jc-k">허가 당시 법령</span><span class="jc-v jc-then">
+    <button class="btn sm ghost" data-then-load="${encodeURIComponent(JSON.stringify(targets.map((c) => [c.law, c.articleNo])))}" data-then-date="${esc(date)}">대장 허가일(${esc(date)}) 시행 조문과 견주기</button></span></div>`;
+}
+document.addEventListener("click", async (e) => {
+  const btn = e.target.closest?.("[data-then-load]");
+  if (!btn) return;
+  const host = btn.closest(".jc-then");
+  const date = btn.dataset.thenDate;
+  const targets = JSON.parse(decodeURIComponent(btn.dataset.thenLoad));
+  host.innerHTML = `<span class="bf-wait">법제처 연혁에서 ${esc(date)} 시행 판을 찾는 중…</span>`;
+  const parts = [];
+  const TONE = { 같음: "ok", 다름: "cond", "당시 없음": "check" };
+  for (const [law, article] of targets) {
+    try {
+      const d = await (await fetch(`/api/article-at?${new URLSearchParams({ law, article, date })}`)).json();
+      if (!d.ok) { parts.push(`<div class="fire-note">${esc(law)} — ${esc(d.message)}</div>`); continue; }
+      const v = d.version, vd = (x) => (x || "").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+      parts.push(`<div class="jc-refhead"><b>${esc(d.law)} ${esc(d.article)}</b> <span class="bf-pill ${TONE[d.status] || "check"}">${esc(d.status)}</span>
+          <span class="sub">당시 판: 시행 ${vd(v.effectiveDate)} (${esc(v.kind)}, 공포 ${vd(v.promulgated)})${d.note ? ` · ${esc(d.note)}` : ""}</span></div>`
+        + (d.status === "다름" ? `<details class="jc-cites" style="margin-left:0"><summary>${esc(d.thenLabel || "당시 조문")} · 현행 조문</summary>
+            <div class="cite"><div class="cite-head">${esc(d.thenLabel || "당시")}</div><div class="cite-body">${esc(d.thenBody)}</div></div>
+            <div class="cite"><div class="cite-head">현행</div><div class="cite-body">${esc(d.currentBody)}</div></div></details>` : ""));
+    } catch (err) { parts.push(`<div class="fire-note">조회 실패 — ${esc(err.message)}</div>`); }
+    host.innerHTML = parts.join("") + `<span class="bf-wait">…</span>`;
+  }
+  host.innerHTML = parts.join("") + `<div class="sub">같음·다름은 개정 표시·띄어쓰기를 뺀 글자 비교입니다.</div>`;
+});
+document.addEventListener("click", async (e) => {
+  const tog = e.target.closest?.(".jc-tog");
+  if (tog) {
+    const row = document.querySelector(`tr[data-card-row="${CSS.escape(tog.dataset.card)}"]`);
+    const x = findResultRow(tog.dataset.card);
+    if (!row || !x) return;
+    row.hidden = !row.hidden;
+    tog.textContent = row.hidden ? "▸" : "▾";
+    if (!row.hidden) row.cells[0].innerHTML = cardHtml(x);
+    return;
+  }
+  const load = e.target.closest?.("[data-ref-load]");
+  if (!load) return;
+  const host = load.closest(".jc-refs");
+  const targets = JSON.parse(decodeURIComponent(load.dataset.refLoad));   // 따옴표가 든 JSON — 속성에는 URI 인코딩으로
+  host.innerHTML = `<span class="bf-wait">법제처에서 찾는 중… (조문마다 후보를 받아 인용을 확인)</span>`;
+  const parts = [];
+  for (const [law, article] of targets) {
+    try {
+      const d = await (await fetch(`/api/references?${new URLSearchParams({ law, article })}`)).json();
+      if (!d.ok) { parts.push(`<div class="fire-note">${esc(d.message)}</div>`); continue; }
+      const items = d.items.map((r) => `<div class="jc-ref"><span class="jc-kind">${esc(r.kind)}</span>
+          ${r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.title)}</a>` : esc(r.title)}
+          <span class="sub">${esc(r.organ)} ${esc(r.no)} (${esc(r.date)}) · ${esc(r.where)}</span>
+          ${r.where === "안건명" ? "" : `<div class="jc-ex">${esc(r.excerpt)}</div>`}</div>`).join("");
+      parts.push(`<div class="jc-refhead"><b>${esc(d.law)} ${esc(d.article)}</b> <span class="sub">${d.since ? `${esc(d.since)} 전부개정 이후 것만 · ` : ""}${d.items.length}건</span></div>`
+        + (items || `<div class="sub">같은 조문을 인용한 것을 찾지 못함(최신 후보 기준)</div>`));
+    } catch (err) { parts.push(`<div class="fire-note">조회 실패 — ${esc(err.message)}</div>`); }
+    host.innerHTML = parts.join("") + `<span class="bf-wait">…</span>`;
+  }
+  host.innerHTML = parts.join("") + `<div class="sub">참고 자료입니다 — 조문이 아니므로 판정 근거로 쓰지 않습니다.</div>`;
+});
+
+/// 요약·인증 표의 법적 기준 · 설계 기준 두 열 폭을 내용에 맞춘다(11-24 사용자 지시 "열 범위 조절").
+/// 두 열이 나눠 쓰는 폭을 30~70% 사이에서 바꿔 보며, 표 높이(행마다 두 칸 중 많은 쪽 줄 수의 합)가
+/// 가장 작은 나눔을 고른다. 같은 높이가 여럿이면 그 범위의 가운데(양쪽 여유가 가장 큰 곳)를 쓴다.
+const measureCtx = document.createElement("canvas").getContext("2d");
+function fitTextColumns(tbodySel) {
+  const tbody = $(tbodySel);
+  const table = tbody?.closest("table");
+  const sample = tbody?.querySelector(".cell.edit");
+  if (!table || !sample) return;
+  const ths = table.tHead.rows[0].cells;
+  const fixedPx = [0, 1, 4].reduce((a, i) => a + parseFloat(ths[i].style.width || "0"), 0);
+  const tableW = table.clientWidth || 1136;            // 숨은 탭이면 화면 폭(.sheet 최대폭 기준)으로 잰다
+  const flex = tableW - fixedPx;
+  const cs = getComputedStyle(sample);
+  measureCtx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const pad = 20;                                       // 칸 안쪽 여백 9px × 2 + 테두리
+  const rows = [...tbody.rows].filter((r) => r.cells.length === 5).map((r) =>
+    [2, 3].map((i) => (r.cells[i].textContent || "").replace(/\r/g, "").split("\n")
+      .map((l) => measureCtx.measureText(l.trim()).width)));
+  if (!rows.length || flex <= 200) return;
+  const lines = (ws, w) => ws.reduce((n, x) => n + Math.max(1, Math.ceil(x / (w * 0.98))), 0);
+  // 고르는 순서: ① 표 높이가 가장 작게 ② 설계 기준(사실 한 줄)이 덜 접히게 ③ 남는 폭은 법적 기준(원문)에.
+  let best = null, s = 0.5;
+  for (let k = 30; k <= 70; k++) {
+    const t = k / 100, wL = flex * t - pad, wD = flex * (1 - t) - pad;
+    let h = 0, dWrap = 0;
+    for (const [l, d] of rows) {
+      const nd = lines(d, wD);
+      h += Math.max(lines(l, wL), nd);
+      dWrap += nd - d.length;
+    }
+    if (!best || h < best.h || (h === best.h && dWrap <= best.dWrap)) { best = { h, dWrap }; s = t; }
+  }
+  // 표 칸 폭에는 calc(% - px)가 먹지 않는다(실측) → 지금 표 폭 기준 퍼센트로 주고, 폭이 바뀌면 다시 잰다.
+  ths[2].style.width = `${(flex * s / tableW * 100).toFixed(1)}%`;
+  ths[3].style.width = "";
+}
+const refitTextColumns = () => { fitTextColumns("#summaryBody"); fitTextColumns("#certBody"); };
+window.addEventListener("resize", () => { clearTimeout(refitTextColumns.t); refitTextColumns.t = setTimeout(refitTextColumns, 150); });
+matchMedia("print").addEventListener("change", refitTextColumns);   // 인쇄 폭으로 다시, 끝나면 화면 폭으로
+
 function fill(sel, items, rowFn, cols) {
   const el = $(sel);
   el.innerHTML = items?.length
@@ -1509,12 +1774,29 @@ $("#btnReport").addEventListener("click", async () => {
   if (!d.ok) { status("검토서 저장 실패: " + d.message); return; }
   status(`검토서 저장됨 — ${d.path} (${(d.size / 1024).toFixed(0)} KB)` +
     (d.edited ? ` · 수정한 판정 ${d.edited}건 반영` : ""));
+  historySave();
   if (confirm(`검토서를 저장했습니다.\n${d.path}\n\n지금 열까요?`)) {
     await fetch("/api/report/open", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path: d.path }),
     });
   }
+});
+
+// Excel(6-D) — 검토서와 같은 값(고친 판정 포함)을 시트별 표로.
+$("#btnExcel")?.addEventListener("click", async () => {
+  if (!state.result) { status("검토를 먼저 실행하세요."); return; }
+  const payload = buildProjectPayload();
+  if (!payload.projectName) payload.projectName = state.project.projectName || "무제";
+  status("Excel 만드는 중…");
+  const d = await (await fetch("/api/report/xlsx", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project: payload, overrides: overridePayload() }),
+  })).json();
+  if (!d.ok) { status("Excel 저장 실패: " + d.message); return; }
+  status(`Excel 저장됨 — ${d.path} (${(d.size / 1024).toFixed(0)} KB)`);
+  if (confirm(`Excel을 저장했습니다.\n${d.path}\n\n지금 열까요?`))
+    await fetch("/api/report/open", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: d.path }) });
 });
 
 // ── 프로젝트 저장 / 불러오기 ─────────────────────────────────
@@ -1527,7 +1809,7 @@ function snapshot() {
     version: 1, savedAt: new Date().toISOString(),
     mode: state.mode, project: state.project, values: state.values,
     floors: state.floors, result: state.result || null, edits: state.edits,
-    docs: state.docs || null,
+    docs: state.docs || null, resultAddress: state.resultAddress || null,
   };
 }
 
@@ -1538,6 +1820,8 @@ function restore(s) {
   state.values = s.values || {};
   state.floors = s.floors || [];
   state.result = s.result || null;
+  state.resultAddress = s.resultAddress || null;   // 변경 재검토(6-C): 같은 주소의 다음 검토와 견준다
+  state.changes = null; state.articleChanges = null;
   state.edits = s.edits || {};
   state.docs = s.docs || null;
   useJudgments = {};
@@ -1605,6 +1889,401 @@ $("#projectList").addEventListener("click", async (e) => {
   }
 });
 
+// ── 장애인 편의시설(4-C) ─────────────────────────────────────
+// 면적표의 동·용도별 합계(전용+공용 — "동일한 건축물 안에서 해당 용도로 쓰이는 바닥면적의 합계")로
+// 편의증진법 시행령 [별표 1] 대상 여부 · 제5조제3호(증축·대수선·용도변경) · [별표 2] 의무·권장 시설을 원문으로 본다.
+// 용도변경이면 용도가 바뀌는 줄만 판정한다(바뀌지 않는 부분은 제5조제3호 "용도변경할 때"가 아님).
+function bfItems() {
+  const map = new Map();
+  for (const f of state.floors) {
+    const use = (f.use || "").trim();
+    if (!use) continue;
+    const area = num(f.excl) + num(f.common);
+    const key = `${f.bldg || ""}\u0000${use}`;
+    const it = map.get(key) || { dong: f.bldg || "", use, area: 0, changed: false };
+    it.area += area;
+    if ((f.beforeUse || "").trim() !== use) it.changed = true;
+    map.set(key, it);
+  }
+  if (!map.size && (state.project.primaryUse || "").trim())
+    map.set("p", { dong: "", use: state.project.primaryUse.trim(), area: num(pick("grossArea", "planSlot")) || 0, changed: true });
+  return [...map.values()];
+}
+
+async function renderBf() {
+  const items = bfItems();
+  const body = $("#bfBody");
+  if (!items.length) { body.innerHTML = `<tr><td colspan="6" class="empty">면적표에 용도·면적을 넣으세요.</td></tr>`; return; }
+  body.innerHTML = `<tr><td colspan="6" class="bf-wait">편의증진법 시행령 원문으로 보는 중…</td></tr>`;
+  let d;
+  try {
+    d = await (await fetch("/api/accessibility", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ work: state.mode, items: items.map((i) => ({ ...i, area: i.area || null })) }),
+    })).json();
+  } catch (e) { body.innerHTML = `<tr><td colspan="6" class="bf-wait">조회 실패 — ${esc(e.message)}</td></tr>`; return; }
+  if (!d.ok) { body.innerHTML = `<tr><td colspan="6" class="bf-wait">${esc(d.message)}</td></tr>`; return; }
+
+  const date = (d.law.effectiveDate || "").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+  $("#bfSrc").innerHTML = `${esc(d.law.name)} (시행 ${esc(date)}) — 대상 [별표 1] · ${state.mode === "신축" ? "법 제7조·시행령 제3조" : "시행령 제5조제3호"} · 종류 [별표 2]`
+    + (state.mode !== "신축" && d.art5 ? `<br><span class="bf-art">제5조 ${esc(d.art5)}</span>` : "");
+  const KIND = { 대상: ["대상", "ok"], 대상아님: ["해당 없음", "na"], 확인필요: ["건축사 확인", "check"], 변경없음: ["변경 없음", "na"] };
+  const names = (xs) => xs.map((x) => esc(x.name)).join(" · ");
+  body.innerHTML = d.items.map((r) => {
+    const [label, tone] = KIND[r.kind] || [r.kind, "check"];
+    const area = r.area ? `${Number(r.area).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}㎡` : "면적 없음";
+    const detail = [...(r.lines || []), r.basis ? `근거: ${r.basis}` : ""].filter(Boolean).map(esc).join("<br>");
+    return `<tr class="bf-row">
+      <td class="c"><span class="bf-tog">▸</span> ${esc(r.dong || "-")}</td>
+      <td><b>${esc(r.use)}</b><div class="bf-sub">${area}${r.classification ? ` · ${esc(r.classification)}` : ""}</div></td>
+      <td>${esc(r.mark || "-")}</td>
+      <td><span class="bf-pill ${tone}">${esc(label)}</span><div class="bf-sub">${esc(r.verdict)}</div></td>
+      <td>${r.required.length ? names(r.required) : "-"}</td>
+      <td class="bf-rec">${r.recommended.length ? names(r.recommended) : "-"}</td>
+    </tr>
+    <tr class="bf-detail" hidden><td></td><td colspan="5">${detail}${r.excerpt ? `<blockquote>${esc(r.excerpt)}</blockquote>` : ""}</td></tr>`;
+  }).join("");
+  const g = d.general || [];
+  $("#bfRef").hidden = !g.length;
+  $("#bfGeneral").innerHTML = g.length ? `<table class="doc"><thead><tr><th style="width:220px">편의시설의 종류</th><th>설치기준</th></tr></thead><tbody>${
+    g.map((x) => `<tr><td class="bf-gen">${esc(x.name)}</td><td class="bf-gen">${esc(x.standard)}</td></tr>`).join("")}</tbody></table>` : "";
+}
+$("#btnBfRefresh").addEventListener("click", renderBf);
+// 줄을 누르면 근거(별표 1 줄 · 면적 · 제5조 · 별표 2 행)와 원문이 펼쳐진다.
+$("#bfBody").addEventListener("click", (e) => {
+  const row = e.target.closest("tr.bf-row");
+  const det = row?.nextElementSibling;
+  if (!det?.classList.contains("bf-detail")) return;
+  det.hidden = !det.hidden;
+  row.querySelector(".bf-tog").textContent = det.hidden ? "▸" : "▾";
+});
+
+// ── 소방시설(4-E) ────────────────────────────────────────────
+// 면적표의 동·층·용도·면적(전용+공용)으로 소방시설법 시행령 [별표 4] 설치 대상을 본다. 동 하나 = 특정소방대상물 하나.
+// 숫자로 견줄 수 있는 조건만 정하고(연면적·층수·층별 바닥면적), 수용인원·무창층처럼 설계로 정해지는 조건은 "건축사 확인"으로 남긴다.
+async function renderFire() {
+  const floors = state.floors.filter((f) => (f.use || "").trim() && num(f.excl) + num(f.common) > 0)
+    .map((f) => ({ dong: f.bldg || "", floor: f.floor || "", use: f.use.trim(), area: num(f.excl) + num(f.common) }));
+  const body = $("#fireBody");
+  if (!floors.length) { body.innerHTML = `<p class="empty">면적표에 동·층·용도·면적을 넣으세요.</p>`; return; }
+  body.innerHTML = `<p class="bf-wait">소방시설법 시행령 원문으로 보는 중…</p>`;
+  let d;
+  try {
+    d = await (await fetch("/api/fire", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ work: state.mode, floors }) })).json();
+  } catch (e) { body.innerHTML = `<p class="bf-wait">조회 실패 — ${esc(e.message)}</p>`; return; }
+  if (!d.ok) { body.innerHTML = `<p class="bf-wait">${esc(d.message)}</p>`; return; }
+  const date = (d.law.effectiveDate || "").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+  $("#fireSrc").innerHTML = `${esc(d.law.name)} (시행 ${esc(date)}) [별표 4] — 숫자로 견줄 수 있는 조건(연면적·층수·층별 바닥면적)만 정하고, `
+    + `수용인원·무창층·건물 안 주차장처럼 설계 때 정해지는 조건만 남으면 조건부(원문 조건 그대로). 건축법 피난·방화(소방관 진입창·직통계단·방화구획 등)는 「장별 상세검토」.`;
+  const KIND = { 대상: ["설치 대상", "ok"], 조건부: ["조건부", "cond"], 확인필요: ["건축사 확인", "check"], 해당없음: ["해당 없음", "na"] };
+  const MARK = { 충족: "✓", 미충족: "✗", 모름: "?", 해당없음: "–" };
+  const conds = (cs, depth = 0) => cs.map((c) => `<div class="fire-c d${depth} s-${c.state}">
+      <b>${MARK[c.state] || "?"}</b> ${esc(c.mark)} ${esc(c.text)}${c.why ? `<span class="fire-why"> — ${esc(c.why)}</span>` : ""}
+      ${c.children?.length ? conds(c.children, depth + 1) : ""}</div>`).join("");
+  body.innerHTML = d.buildings.map((b) => {
+    const order = { 대상: 0, 조건부: 1, 확인필요: 2, 해당없음: 3 };
+    const rows = [...b.results].sort((x, y) => order[x.kind] - order[y.kind]).map((r) => {
+      const [label, tone] = KIND[r.kind] || [r.kind, "check"];
+      return `<tr class="bf-row${r.kind === "해당없음" ? " fire-na" : ""}"><td><span class="bf-tog">▸</span> ${esc(r.group)}</td><td><b>${esc(r.name)}</b></td>
+        <td><span class="bf-pill ${tone}">${esc(label)}</span></td><td>${esc(r.verdict)}${r.by ? `<div class="bf-sub">${esc(r.by)} 기준</div>` : ""}</td></tr>
+        <tr class="bf-detail" hidden><td></td><td colspan="3">${conds(r.conds)}</td></tr>`;
+    }).join("");
+    const hit = b.results.filter((r) => r.kind === "대상").length;
+    const cond = b.results.filter((r) => r.kind === "조건부").length;
+    const open = b.results.filter((r) => r.kind === "확인필요").length;
+    return `<h3 class="fire-dong">${esc(b.dong || "동")} — ${esc(b.categories.join(", ") || "분류 못 함")} · 연면적 ${Number(b.total).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}㎡ · `
+      + `지상 ${b.floorsAbove}층 / 지하 ${b.floorsBelow}층 <span class="bf-sub">설치 대상 ${hit} · 조건부 ${cond}${open ? ` · 건축사 확인 ${open}` : ""}</span></h3>`
+      + (b.note.length ? `<p class="fire-note">${b.note.map(esc).join("<br>")}</p>` : "")
+      + `<table class="doc bf"><thead><tr><th style="width:150px">구 분</th><th style="width:220px">소 방 시 설</th><th style="width:120px">판 정</th><th>걸린 조건 · 이유</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }).join("");
+}
+$("#btnFireRefresh").addEventListener("click", renderFire);
+
+// ── 정화조 · 오수(4-D) — 면적표 용도별 고시 별표 줄 · 1일 오수발생량 · 처리대상인원, 하수도법 시행령 제24조② 설치 시설 ──
+async function renderSewage() {
+  const floors = state.floors.filter((f) => (f.use || "").trim() && num(f.excl) + num(f.common) > 0)
+    .map((f) => ({ dong: f.bldg || "", floor: f.floor || "", use: f.use.trim(), area: num(f.excl) + num(f.common) }));
+  const body = $("#sewageBody");
+  if (!floors.length) { body.innerHTML = `<p class="empty">면적표에 용도·면적을 넣으세요.</p>`; return; }
+  body.innerHTML = `<p class="bf-wait">오수발생량 고시 원문으로 셈하는 중…</p>`;
+  let d;
+  try {
+    d = await (await fetch("/api/sewage", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ work: state.mode, floors }) })).json();
+  } catch (e) { body.innerHTML = `<p class="bf-wait">조회 실패 — ${esc(e.message)}</p>`; return; }
+  if (!d.ok) { body.innerHTML = `<p class="bf-wait">${esc(d.message)}</p>`; return; }
+  const date = (d.notice.effectiveDate || "").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+  $("#sewageSrc").innerHTML = `「${esc(d.notice.name)}」(시행 ${esc(date)}) 별표 — 면적은 그 용도로 쓰는 바닥면적 합계(부설주차장 제외, 공용면적 포함, 고시 주 2). `
+    + `설치 시설은 하수도법 시행령 제24조②·법 제34조①.`;
+  const f2 = (v) => v == null ? "—" : Number(v).toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+  const rows = d.uses.map((u) => `<tr><td>${esc(u.use)}</td><td class="num">${f2(u.area)}</td>
+      <td>${u.found ? esc(u.row) : `<span class="bf-pill check">고시 줄 없음</span>`}${u.options.length ? `<div class="bf-sub">${u.options.map(esc).join("<br>")}</div>` : ""}</td>
+      <td>${esc(u.rate)}</td><td class="num">${f2(u.m3)}</td><td>${esc(u.persons)}</td><td class="num">${f2(u.n)}</td></tr>`).join("");
+  const th = d.threshold;
+  const outside = th == null ? "1일 오수발생량 기준으로 오수처리시설·정화조"
+    : d.total > th ? `오수처리시설 (1일 ${f2(d.total)}㎥ > ${f2(th)}㎥)` : `정화조 (1일 ${f2(d.total)}㎥ ≤ ${f2(th)}㎥)`;
+  body.innerHTML = `<table class="doc bf"><thead><tr><th>용도</th><th style="width:90px">면적(㎡)</th><th>고시 줄</th><th style="width:90px">1일 오수발생량</th>
+      <th style="width:90px">오수량(㎥/일)</th><th style="width:150px">인원산정식</th><th style="width:80px">인원(인)</th></tr></thead>
+      <tbody>${rows}<tr class="sum"><td colspan="4"><b>합계</b></td><td class="num"><b>${f2(d.total)}</b></td><td></td><td class="num"><b>${f2(d.persons)}</b></td></tr></tbody></table>`
+    + `<p class="fire-note">설치 시설 — 하수처리구역 밖: ${esc(outside)} · 하수처리구역 안 합류식하수관로 지역: 정화조(처리대상인원 ${f2(d.persons)}인) · 분류식하수관로로 연결: 설치하지 않음`
+    + (d.missing ? `<br>고시 줄을 찾지 못했거나 인원 단위라 셈하지 못한 용도 ${d.missing}개 — 업종 이름으로 고쳐 넣으세요.` : "") + `</p>`;
+}
+$("#btnSewageRefresh").addEventListener("click", renderSewage);
+
+// ── 한국건축규정(5단계) — 고시 별표 1 조항 408개 · 별표 2 체크항목 ──────────────────────────────
+// 상태는 원문 이름이 같은지로만 정한다: 토지이용계획 지역·지구 ↔ 토지이용규제 기본법 [별표]·시행령 [별표 1],
+// 이 건물 용도 ↔ 건축법 시행령 별표 1 호 이름, 검토서 체크리스트가 인용한 법령·조문.
+const KBC = {
+  ZonePresent: ["해당 — 지역·지구 있음", "ok"], UsePresent: ["해당 — 이 건물 용도(호)", "ok"],
+  SameLawZone: ["같은 법률 지역·지구 있음", "cond"], Reviewed: ["검토서에서 검토", "done"],
+  ZoneAbsent: ["해당 없음 — 지역·지구 없음", "na"], UseAbsent: ["해당 없음 — 용도 아님", "na"], Other: ["체크항목", "plain"],
+};
+const kbcView = { d: null, filter: "zone" };
+async function renderKbc() {
+  const body = $("#kbcBody");
+  const zones = (state.project.useZones || "").split(",").map((s) => s.trim()).filter(Boolean);
+  const floors = state.floors.filter((f) => (f.use || "").trim())
+    .map((f) => ({ dong: f.bldg || "", floor: f.floor || "", use: f.use.trim(), area: num(f.excl) + num(f.common) }));
+  body.innerHTML = `<p class="bf-wait">한국건축규정 고시 원문·토지이용규제 기본법령 목록으로 가르는 중…</p>`;
+  let d;
+  try {
+    d = await (await fetch("/api/kbc", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ zones, primaryUse: state.project.primaryUse || "", floors }) })).json();
+  } catch (e) { body.innerHTML = `<p class="bf-wait">조회 실패 — ${esc(e.message)}</p>`; return; }
+  if (!d.ok) { body.innerHTML = `<p class="bf-wait">${esc(d.message)}</p>`; return; }
+  kbcView.d = d;
+  const date = (d.notice.effectiveDate || "").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+  $("#kbcSrc").innerHTML = `「${esc(d.notice.name)}」(국토교통부 고시, 시행 ${esc(date)}) [별표 1] 조항 ${d.items.length}개 `
+    + `(${d.parts.map((p) => `${esc(p.name.split(".")[0])} ${p.read}`).join(" · ")}), [별표 2] 체크리스트 ${d.checkedCount}개 조항. `
+    + `상태는 원문 이름이 같은지로만 정함 — 지역·지구는 토지이용규제 기본법 [별표]·시행령 [별표 1], 용도는 건축법 시행령 별표 1 호 이름, `
+    + `「검토서에서 검토」는 체크리스트가 같은 조문을 인용한 것.`;
+  const zl = d.zones.map((z) => {
+    const laws = z.laws.filter((l) => !l.planning);
+    const tag = !z.laws.length ? `<span class="bf-sub">목록에 없는 이름</span>`
+      : laws.length ? `<span class="bf-sub">${laws.map((l) => esc(l.basis)).join(" · ")}</span>`
+      : `<span class="bf-sub">국토계획법</span>`;
+    return `<span class="kbc-zone">${esc(z.name)} ${tag}</span>`;
+  }).join("");
+  $("#kbcZones").innerHTML = d.zones.length
+    ? `<div class="kbc-zones"><b>이 지번 지역·지구</b> ${zl}</div>` + (d.uses.length ? `<div class="kbc-zones"><b>이 건물 용도</b> ${d.uses.map((u) => `<span class="kbc-zone">${esc(u)}</span>`).join("")}</div>` : "")
+    : `<p class="fire-note">설계개요의 지역·지구가 비어 있습니다 — 주소를 자동조회하면 지역·지구 조항을 가릅니다.</p>`;
+  drawKbc();
+}
+function kbcVerdicts() {
+  const r = state.result || {};
+  const all = [...(r.summary || []), ...(r.cert || []), ...(r.district || []), ...(r.site || []),
+    ...(r.details || []).flatMap((g) => g.items || [])];
+  return Object.fromEntries(all.map((x) => [x.id, shownValue(x, "verdict") || x.verdict]));
+}
+function drawKbc() {
+  const d = kbcView.d; if (!d) return;
+  const count = (f) => d.items.filter(f).length;
+  const filters = [
+    ["zone", "지역·지구 해당", (x) => x.status === "ZonePresent" || x.status === "SameLawZone"],
+    ["use", "이 건물 용도의 개별 법령", (x) => x.status === "UsePresent"],
+    ["Reviewed", "검토서에서 검토", (x) => x.status === "Reviewed"],
+    ["none", "해당 없음", (x) => x.status === "ZoneAbsent" || x.status === "UseAbsent"],
+    ["Other", "체크항목만", (x) => x.status === "Other"], ["all", "전체", () => true],
+  ];
+  $("#kbcFilter").innerHTML = filters.map(([k, label, f]) =>
+    `<button class="kbc-chip${kbcView.filter === k ? " on" : ""}" data-kbc-filter="${k}">${label} ${count(f)}</button>`).join("");
+  const pass = filters.find((f) => f[0] === kbcView.filter)[2];
+  const verdicts = kbcVerdicts();
+  const groups = [];
+  for (const x of d.items.filter(pass)) {
+    const key = `${x.part}|${x.group}|${x.use || ""}`;
+    let g = groups.find((y) => y.key === key);
+    if (!g) groups.push(g = { key, x, rows: [] });
+    g.rows.push(x);
+  }
+  if (!groups.length) { $("#kbcBody").innerHTML = `<p class="empty">이 구분에 든 조항이 없습니다.</p>`; return; }
+  $("#kbcBody").innerHTML = groups.map((g) => {
+    const head = [g.x.part, g.x.group, g.x.use].filter(Boolean).map(esc).join(" › ");
+    const rows = g.rows.map((x) => {
+      const [label, tone] = KBC[x.status] || [x.status, "plain"];
+      const rv = x.reviewedBy.map((r) => `${esc(r.title)}${verdicts[r.id] ? ` <b>${esc(verdicts[r.id])}</b>` : ""}`).join(" · ");
+      const reason = x.status === "Reviewed" && rv ? `검토서 ${rv}` : esc(x.reason);
+      const checks = x.checks.length
+        ? x.checks.map((c) => `<blockquote>${esc(c)}</blockquote>`).join("")
+        : `<div class="bf-sub">[별표 2] 체크리스트에 없는 조항(Ⅲ 추가 확인 법령)</div>`;
+      return `<tr class="bf-row${x.status === "ZoneAbsent" || x.status === "UseAbsent" ? " fire-na" : ""}" data-kbc-law="${esc(x.law)}" data-kbc-art="${esc(x.article || "")}">
+          <td class="c">${esc(x.no)}</td><td><span class="bf-tog">▸</span> ${esc(x.label)}</td>
+          <td><span class="bf-pill ${tone}">${esc(label)}</span></td><td>${reason}${x.reviewedBy.length && x.status !== "Reviewed" ? `<div class="bf-sub">검토서 ${rv}</div>` : ""}</td></tr>
+        <tr class="bf-detail" hidden><td></td><td colspan="3"><div class="bf-sub"><b>[별표 2] 체크항목</b></div>${checks}
+          <div class="kbc-article"><button class="btn sm ghost" data-kbc-load>현행 조문 원문 보기</button></div></td></tr>`;
+    }).join("");
+    return `<h3 class="fire-dong">${head} <span class="bf-sub">${g.rows.length}개</span></h3>
+      <table class="doc bf"><thead><tr><th style="width:60px">번호</th><th style="width:420px">조 항</th><th style="width:190px">상 태</th><th>이 지번 · 이 건물</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }).join("");
+}
+$("#btnKbcRefresh").addEventListener("click", renderKbc);
+$("#kbcFilter").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-kbc-filter]"); if (!b) return;
+  kbcView.filter = b.dataset.kbcFilter;
+  drawKbc();
+});
+$("#kbcBody").addEventListener("click", async (e) => {
+  const load = e.target.closest("[data-kbc-load]");
+  if (load) {
+    const row = load.closest("tr.bf-detail").previousElementSibling;
+    const host = load.parentElement;
+    host.innerHTML = `<span class="bf-wait">법제처 현행 원문 받는 중…</span>`;
+    const q = new URLSearchParams({ law: row.dataset.kbcLaw, article: row.dataset.kbcArt });
+    try {
+      const a = await (await fetch(`/api/kbc/article?${q}`)).json();
+      const date = (a.effectiveDate || "").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+      host.innerHTML = !a.ok ? `<div class="fire-note">${esc(a.message)}</div>`
+        : a.body ? `<div class="bf-sub"><b>${esc(a.law)} 제${esc(row.dataset.kbcArt.replace("의", "조의"))}${row.dataset.kbcArt.includes("의") ? "" : "조"}(${esc(a.title)})</b> [시행 ${esc(date)}]</div><blockquote>${esc(a.body)}</blockquote>`
+        : `<div class="bf-sub">${esc(a.law)} [시행 ${esc(date)}] — 법령 단위 조항(조문 없음)</div>`;
+    } catch (err) { host.innerHTML = `<div class="fire-note">조회 실패 — ${esc(err.message)}</div>`; }
+    return;
+  }
+  const row = e.target.closest("tr.bf-row");
+  const det = row?.nextElementSibling;
+  if (!det?.classList.contains("bf-detail")) return;
+  det.hidden = !det.hidden;
+  row.querySelector(".bf-tog").textContent = det.hidden ? "▸" : "▾";
+});
+
+$("#fireBody").addEventListener("click", (e) => {
+  const row = e.target.closest("tr.bf-row");
+  const det = row?.nextElementSibling;
+  if (!det?.classList.contains("bf-detail")) return;
+  det.hidden = !det.hidden;
+  row.querySelector(".bf-tog").textContent = det.hidden ? "▸" : "▾";
+});
+
+// ── 이전 조회(사이드바) ──────────────────────────────────────
+// 자동조회한 주소마다 그때 화면 전체를 이 PC에 남긴다(서버 HistoryStore, NAS 사본도). 같은 주소로 검토를 돌리거나
+// 검토서를 저장하면 같은 항목을 고쳐 쓴다. 사이드바는 이 PC 것만 읽는다 — 배포판에서도 "본인 PC에서 돌린 것만".
+// 「건축주·중개사」 칸은 NAS 기록 폴더가 열릴 때만 보인다(배포판에서는 관리자만 — platform-plan.md "배포 때 바꿀 것").
+const hist = { src: "mine", mine: [], pub: [], pc: "", root: "" };
+
+async function historySave() {
+  const address = (state.project.lookedUpAddress || "").trim();
+  if (!address) return;
+  if (state.project.historyAddress !== address) state.project.historyId = null;   // 다른 주소로 조회했으면 새 항목
+  try {
+    const r = await fetch("/api/history", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: state.project.historyId || null, address, mode: state.mode,
+        projectName: state.project.projectName || "", hasResult: !!state.result, snapshot: snapshot(),
+      }),
+    });
+    if (!r.ok) return;
+    const m = await r.json();
+    state.project.historyId = m.id;
+    state.project.historyAddress = address;
+    autosave();
+    if (!$("#history").hidden) loadHistory();
+  } catch { /* 기록이 안 돼도 작업은 이어진다 */ }
+}
+
+function placeHistory() {
+  const r = $("#main").getBoundingClientRect();
+  const aside = $("#history");
+  aside.style.top = r.top + "px";
+  aside.style.bottom = Math.max(0, window.innerHeight - r.bottom) + "px";
+}
+
+function toggleHistory(open) {
+  const aside = $("#history");
+  aside.hidden = !open;
+  document.body.classList.toggle("hist-open", open);
+  try { localStorage.setItem("lawreview.historyOpen", open ? "1" : ""); } catch { /* 무시 */ }
+  if (open) { placeHistory(); loadHistory(); }
+  refitTextColumns();   // 본문 폭이 바뀌었다
+}
+
+async function loadHistory() {
+  try {
+    const d = await (await fetch("/api/history")).json();
+    hist.mine = d.items || [];
+    hist.pc = d.pc || "";
+  } catch { hist.mine = []; }
+  renderHistory();
+  // NAS가 끊겨 있으면 늦게 온다 — 이 PC 목록을 먼저 그린다.
+  fetch("/api/history/public").then((r) => r.json()).then((p) => {
+    hist.pub = p.items || [];
+    hist.root = p.root || "";
+    hist.nasOnline = !!p.nasOnline;
+    hist.pending = p.pending || 0;
+    $("#histTabPublic").hidden = !p.available;
+    if (!p.available && hist.src === "public") hist.src = "mine";
+    renderHistory();
+  }).catch(() => { $("#histTabPublic").hidden = true; });
+}
+
+const histDay = (stamp) => {
+  const d = new Date(stamp.slice(0, 10) + "T00:00:00");
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - d) / 86400000);
+  if (diff === 0) return "오늘";
+  if (diff === 1) return "어제";
+  return `${d.getMonth() + 1}월 ${d.getDate()}일 (${"일월화수목금토"[d.getDay()]})`;
+};
+
+function renderHistory() {
+  $$(".hist-tab").forEach((b) => b.classList.toggle("active", b.dataset.src === hist.src));
+  const q = ($("#histSearch").value || "").trim().toLowerCase();
+  const mine = hist.src === "mine";
+  const items = (mine ? hist.mine : hist.pub).map((x) => mine
+    ? { id: x.id, stamp: x.updatedAt, addr: x.address,
+        sub: [x.mode, x.projectName || "사업명 없음", x.updatedAt.slice(11, 16)].join(" · "),
+        badge: x.hasResult ? "검토 결과" : "", line: "", key: [x.address, x.projectName, x.mode].join(" ") }
+    : { id: x.id, stamp: x.at, who: x.who, addr: [x.address, x.unit].filter(Boolean).join(" "),
+        sub: [x.who, x.work, [x.use, x.area && `${x.area}㎡`].filter(Boolean).join(" "), x.at.slice(11, 16)].filter(Boolean).join(" · "),
+        badge: "", line: x.outcome, key: [x.address, x.unit, x.use, x.who, x.work, x.outcome].join(" ") })
+    .filter((x) => !q || x.key.toLowerCase().includes(q));
+
+  let html = "", day = "";
+  for (const x of items) {
+    const d = histDay(x.stamp);
+    if (d !== day) { html += `<div class="hist-day">${esc(d)}</div>`; day = d; }
+    const cur = mine && x.id === state.project.historyId ? " current" : "";
+    html += `<button class="hist-item${cur}" data-id="${esc(x.id)}" data-who="${esc(x.who || "")}">
+      <div class="hist-addr">${esc(x.addr)}${x.badge ? `<span class="hist-badge">${esc(x.badge)}</span>` : ""}</div>
+      <div class="hist-sub">${esc(x.sub)}</div>${x.line ? `<div class="hist-line">${esc(x.line)}</div>` : ""}</button>`;
+  }
+  $("#histList").innerHTML = html || `<p class="todo hist-empty">${q ? "찾는 조회가 없습니다." : mine
+    ? "아직 없습니다. 대지위치를 자동조회하면 여기에 남습니다." : "건축주·중개사 조회가 아직 없습니다."}</p>`;
+  $("#histFoot").textContent = mine
+    ? `이 PC(${hist.pc}) ${hist.mine.length}건 · 누르면 그때 화면으로 바뀝니다`
+    : (hist.nasOnline ? `NAS 기록 ${hist.pub.length}건(최근 3달)` : `NAS 연결 안 됨 — 이 PC에 대기 중인 ${hist.pending}건만 보입니다(다시 연결되면 NAS로 옮깁니다)`)
+      + ` · 누르면 그때 결과를 새 창으로 엽니다 · ${hist.root}`;
+}
+
+async function openHistory(id) {
+  if (id === state.project.historyId) return;
+  if (state.project.historyId) await historySave();   // 지금 화면도 그 항목에 남겨 둔다
+  else if ((state.project.siteAddress || "").trim()
+    && !confirm("지금 화면은 이전 조회에 남아 있지 않습니다(자동조회 전). 이 조회로 바꿀까요?")) return;
+  const r = await fetch("/api/history/" + encodeURIComponent(id));
+  if (!r.ok) { status("이전 조회를 열지 못했습니다."); return; }
+  const s = await r.json();
+  restore(s);
+  state.project.historyId = id;
+  state.project.historyAddress = (s.project?.lookedUpAddress || "").trim();
+  autosave();
+  renderHistory();
+  const m = hist.mine.find((x) => x.id === id);
+  status(`이전 조회 — ${m?.address || ""} (${m?.updatedAt || ""} 화면)`);
+}
+
+$("#btnHistory").addEventListener("click", () => toggleHistory($("#history").hidden));
+$("#btnHistoryClose").addEventListener("click", () => toggleHistory(false));
+$("#histSearch").addEventListener("input", renderHistory);
+$$(".hist-tab").forEach((b) => b.addEventListener("click", () => { hist.src = b.dataset.src; renderHistory(); }));
+$("#histList").addEventListener("click", (e) => {
+  const item = e.target.closest(".hist-item");
+  if (!item) return;
+  if (hist.src === "mine") openHistory(item.dataset.id);
+  else window.open(`/${item.dataset.who === "중개사" ? "agent" : "owner"}.html?log=${encodeURIComponent(item.dataset.id)}`, "_blank");
+});
+window.addEventListener("resize", () => { if (!$("#history").hidden) placeHistory(); });
+
 // ── 설정 ─────────────────────────────────────────────────────
 $("#btnSettings").addEventListener("click", () => openSettings());
 
@@ -1616,6 +2295,7 @@ async function openSettings(notice) {
   const s = await (await fetch("/api/settings")).json();
   $("#setModel").value = s.claudeModel || "claude-sonnet-5-5";
   $("#setVworldDomain").value = s.vworldDomain || "http://localhost";
+  $("#setQueryLog").value = s.queryLogRoot || "";
   $("#setMoleg").placeholder = s.hasMoleg ? "저장됨 (변경 시 입력)" : "미입력";
   $("#setClaude").placeholder = s.hasClaude ? "저장됨 (변경 시 입력)" : "미입력";
   $("#setVworld").placeholder = s.hasVworld ? "저장됨 (변경 시 입력)" : "미입력";
@@ -1631,6 +2311,7 @@ $("#btnSaveSettings").addEventListener("click", async () => {
     dataGoKrApiKey: $("#setDataGoKr").value || null,
     claudeModel: $("#setModel").value,
     vworldDomain: $("#setVworldDomain").value,
+    queryLogRoot: $("#setQueryLog").value,
   };
   await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   status("설정 저장됨");
@@ -1657,6 +2338,9 @@ try {
 } catch {
   status("준비됨 — 대지위치(지번·도로명)를 입력하고 Enter를 누르면 자동으로 조회합니다");
 }
+
+// 사이드바를 열어 둔 채 껐으면 다시 연다.
+try { if (localStorage.getItem("lawreview.historyOpen")) toggleHistory(true); } catch { /* 무시 */ }
 
 // 키가 없으면 조회·검토가 전부 막힌다. 실행하자마자 알려야 한다 — 상태줄 한 줄로는
 // 못 보고 넘어간다(실제로 "주소 조회가 안 된다"로 오인한 일이 있었다).

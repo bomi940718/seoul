@@ -210,7 +210,6 @@ public sealed class OpenSpaceStandard
         }
         else
         {
-            sb.AppendLine("공개공지 면적 비율 (조례가 정한 구간별 — 해당 용도 바닥면적으로 확인할 것):");
             foreach (var rule in matched)
                 sb.AppendLine($"· {rule.Condition}: 대지면적의 {Percent(rule)}{Formula(rule, siteArea)}");
         }

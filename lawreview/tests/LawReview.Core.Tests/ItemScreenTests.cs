@@ -29,7 +29,7 @@ public class ItemScreenTests
     {
         var r = ReviewEngine.ScreenOut(new ItemScreen { NewWorkOnly = true }, Remodel(331.31, 331.31), new ScreenValues(MinArea: 1000));
         Assert.NotNull(r);
-        Assert.Contains("면적 증가가 없어", r!.Value.Reason);
+        Assert.Contains("면적 증가 없음", r!.Value.Reason);
     }
 
     [Fact]
@@ -37,8 +37,8 @@ public class ItemScreenTests
     {
         var r = ReviewEngine.ScreenOut(new ItemScreen { NewWorkOnly = true }, New(331.31), new ScreenValues(MinArea: 1000));
         Assert.NotNull(r);
-        Assert.Contains("1,000㎡ 미만", r!.Value.Reason);
-        Assert.Equal("연면적 331.31 ㎡ < 1,000 ㎡", r.Value.Calculation);
+        Assert.Equal("연면적 331.31㎡ < 1,000㎡", r!.Value.Reason);
+        Assert.Equal("연면적 331.31㎡ < 1,000㎡", r.Value.Calculation);
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class ItemScreenTests
     public void 공공_전용_항목은_민간이면_해당없음()
     {
         var s = new ItemScreen { NewWorkOnly = true, PublicOnly = true }; var v = new ScreenValues(MinArea: 3000);
-        Assert.Contains("민간 건축물", ReviewEngine.ScreenOut(s, New(5000), v)!.Value.Reason);
+        Assert.Contains("민간 건축주", ReviewEngine.ScreenOut(s, New(5000), v)!.Value.Reason);
         Assert.Null(ReviewEngine.ScreenOut(s, New(5000, isPublic: true), v));
     }
 }
