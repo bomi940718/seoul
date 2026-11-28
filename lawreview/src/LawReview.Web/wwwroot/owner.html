@@ -27,35 +27,41 @@
       <button class="work" data-work="용도변경">용도변경</button>
     </div>
 
-    <label class="field"><span>주소</span>
-      <input id="address" placeholder="지번 또는 도로명 주소" autocomplete="street-address">
-    </label>
-    <div class="row3" data-only="용도변경" hidden>
-      <label class="field"><span>동</span><input id="dong" placeholder="예: 101"></label>
-      <label class="field"><span>층</span><input id="floor" placeholder="예: 2, 지하1"></label>
-      <label class="field"><span>호</span><input id="ho" placeholder="예: 201"></label>
+    <!-- 진행 흐름(11-28 사용자 지시) — 공사 종류를 고르면 전체 흐름과 법규검토가 왜 필요한지 먼저 보이고, 그다음 입력 -->
+    <div class="flow" id="flow"></div>
+    <button class="go" id="startCheck">이 주소로 법규검토 시작</button>
+    <div id="formBody" hidden>
+      <label class="field"><span>주소</span>
+        <input id="address" placeholder="지번 또는 도로명 주소" autocomplete="street-address">
+      <span class="hint quota-note">주소 조회는 1인당 2회까지 가능합니다.</span>
+      </label>
+      <div class="row2" data-only="용도변경" hidden>
+        <label class="field"><span>층</span><input id="floor" placeholder="예: 2, 지하1"></label>
+        <label class="field"><span>동 (건물이 여러 동일 때만)</span><input id="dong" placeholder="모르면 비워 두세요"></label>
+      </div>
+      <p class="hint" data-only="용도변경" hidden>층만 적으면 됩니다 — 호수는 적지 않아도 됩니다. 같은 층을 나눠 쓰면 아래 면적에 내 칸 면적만 적으세요.</p>
+      <label class="field"><span id="useLabel">지을 용도</span>
+        <input id="use" placeholder="예: 휴게음식점, 사무소, 공장" autocomplete="off">
+        <span class="hint">업종을 치면 건축법 시행령 별표 1(현행 원문)에서 그 낱말이 나오는 목을 보여 줍니다</span>
+      </label>
+      <label class="field"><span id="areaLabel">연면적 (㎡)</span>
+        <input id="area" inputmode="decimal" placeholder="예: 330">
+      </label>
+      <div class="row3 row3-long" data-only="신축 증축" hidden>
+        <label class="field"><span>지상 층수 (공사 뒤)</span><input id="floors" inputmode="numeric" placeholder="예: 4"></label>
+        <label class="field"><span>지하 층수 (없으면 0, 모르면 비움)</span><input id="floorsBelow" inputmode="numeric" placeholder="예: 1"></label>
+        <label class="field"><span>건축면적 (㎡, 모르면 비움)</span><input id="buildingArea" inputmode="decimal" placeholder="1층 바닥 면적 — 예: 120"></label>
+      </div>
+      <p class="hint" data-only="신축 증축" hidden>층수·건축면적은 건축허가·신고 구분과 건폐율에 씁니다. 모르면 비워 두세요.</p>
+      <button class="go" id="go">확인하기</button>
+      <p class="save-note">넣은 주소와 확인 결과는 문의에 답하기 위해 저장됩니다.</p>
+      <p class="msg" id="msg" hidden></p>
     </div>
-    <label class="field"><span id="useLabel">지을 용도</span>
-      <input id="use" placeholder="예: 휴게음식점, 사무소, 공장" autocomplete="off">
-      <span class="hint">업종을 치면 건축법 시행령 별표 1(현행 원문)에서 그 낱말이 나오는 목을 보여 줍니다</span>
-    </label>
-    <label class="field"><span id="areaLabel">연면적 (㎡)</span>
-      <input id="area" inputmode="decimal" placeholder="예: 330">
-    </label>
-    <div class="row3 row3-long" data-only="신축 증축" hidden>
-      <label class="field"><span>지상 층수 (공사 뒤)</span><input id="floors" inputmode="numeric" placeholder="예: 4"></label>
-      <label class="field"><span>지하 층수 (없으면 0, 모르면 비움)</span><input id="floorsBelow" inputmode="numeric" placeholder="예: 1"></label>
-      <label class="field"><span>건축면적 (㎡, 모르면 비움)</span><input id="buildingArea" inputmode="decimal" placeholder="1층 바닥 면적 — 예: 120"></label>
-    </div>
-    <p class="hint" data-only="신축 증축" hidden>층수로 소방관 진입창·피난계단·소방시설 등을 원문 기준과 비교합니다. 비운 칸의 요건은 조건부로 보입니다.</p>
-    <button class="go" id="go">확인하기</button>
-    <p class="save-note">넣은 주소와 확인 결과는 문의에 답하기 위해 저장됩니다.</p>
-    <p class="msg" id="msg" hidden></p>
   </section>
 
   <section id="result" hidden>
     <section class="panel site" id="site"></section>
-    <p class="guide">원문에서 정해지는 것만 판정합니다. 결과 칸에 "건축사"가 붙은 줄은 건축사에게 확인하세요.</p>
+    <p class="guide">원문에서 정해지는 것만 O · X로 판정합니다. △는 건축사에게 확인하세요.</p>
     <div class="use-warn-banner" id="useWarn" hidden></div>
     <div class="cards" id="cards"></div>
   </section>

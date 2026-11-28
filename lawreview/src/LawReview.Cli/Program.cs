@@ -323,6 +323,17 @@ if (args.Length >= 3 && args[0] == "--dump-admrul")
     return 0;
 }
 
+// --sewer-charge <OC키> <시도> <시군구>: 하수도 원인자부담금 기준(하수도법 제61조를 받은 조례)을 찾아 읽은 값을 찍는다(점검용).
+//   예) --sewer-charge OC 서울특별시 마포구
+if (args.Length >= 4 && args[0] == "--sewer-charge")
+{
+    using var scHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+    var sc = await SewerCharge.FindAsync(new OrdinanceLocator(new MolegClient(scHttp, args[1])), args[2], args[3]);
+    Console.WriteLine(sc is null ? "조례를 찾지 못함"
+        : $"{sc.Where} · 기준 {sc.Threshold?.ToString() ?? "(못 읽음)"}㎥/일 · 전체 부과 {sc.Whole} · 단가 {sc.UnitPrice?.ToString("#,0") ?? "공고"}\n「{sc.Quote}」");
+    return 0;
+}
+
 // --dump-linked <OC키> <법령ID:조문> <지자체> [글자수]: 모법 조문을 받은 그 지자체 조례 조문(법제처 연계)의 본문을 보여 준다(점검용).
 //   예) --dump-linked OC 009419:84 울산광역시
 if (args.Length >= 4 && args[0] == "--dump-linked")

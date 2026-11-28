@@ -48,16 +48,27 @@ public static class SewageCards
                  $"하수처리구역 밖 — {outside} / 하수처리구역 안 합류식하수관로 지역 — 정화조(처리대상인원 {persons:#,0.#}인) / 분류식하수관로로 연결 — 설치하지 않음");
 
         // 용도변경 — 대장의 지금 용도로 같은 면적을 셈해 늘어나는 오수량.
+        double? load = f.Work == EntryWork.용도변경 ? null : m3;       // 원인자부담금을 보는 이번 공사의 오수량
         if (f.Work == EntryWork.용도변경 && f.Before?.FirstOrDefault()?.RegisterUse is { Length: > 0 } beforeUse
             && rules.Find(beforeUse) is { } before && before.Values.FirstOrDefault(v => v.PerSqm is not null) is { } bv)
         {
             var b3 = bv.PerSqm!.Value * area / 1000;
+            load = Math.Max(0, m3 - b3);
             calc.Add($"지금 용도({beforeUse}): {bv.Rate} × {area:#,0.##}㎡ = {b3:0.##}㎥/일 → " +
                      (m3 > b3 ? $"{m3 - b3:0.##}㎥/일 늘어남 — 개인하수처리시설 규모·처리용량을 바꾸면 미리 변경 신고(법 제34조②)" : "늘지 않음"));
         }
-        var verdict = $"{Short(row.Names)} {options[0].V.Rate} × {area:#,0.##}㎡ = 1일 {m3:0.##}㎥ · 처리대상인원 {persons:#,0.#}인";
-        return new(Id, Title, CardStatus.산정, verdict, string.Join("\n", calc), Basis(rules), "",
-            NeedsArchitect: false, Group: g, Law: Law, Result: $"오수 {m3:0.##}㎥/일 · {persons:#,0.#}인");
+
+        // 하수도 원인자부담금(하수도법 제61조 · 지자체 조례) — 기준 오수량은 조례 원문, 단위단가는 조례에 금액이 있을 때만 곱한다.
+        var what = f.Work switch { EntryWork.신축 => "신축 오수량", EntryWork.증축 => "증축 부분 오수량", _ => "늘어나는 오수량" };
+        var (due, chargeShort, chargeLine) = load is double l
+            ? SewerCharge.Judge(f.SewerCharge, l, what)
+            : ((bool?)null, "원인자부담금 건축사 확인", "원인자부담금(하수도법 제61조): 지금 용도의 오수량을 셀 수 없어 늘어나는 양을 정하지 못함 — 건축사 확인");
+        calc.Add(chargeLine);
+
+        var verdict = $"{Short(row.Names)} {options[0].V.Rate} × {area:#,0.##}㎡ = 1일 {m3:0.##}㎥ · 처리대상인원 {persons:#,0.#}인 · {chargeShort}";
+        return new(Id, Title, CardStatus.산정, verdict, string.Join("\n", calc), Basis(rules, f.SewerCharge), "",
+            NeedsArchitect: due is null, Group: g, Law: Law,
+            Result: $"오수 {m3:0.##}㎥/일 · {(due is true ? "부담금 대상" : due is false ? "부담금 없음" : "부담금 확인")}");
     }
 
     /// <summary>업종 낱말 — 입력("휴게음식점", "제2종 근린생활시설(휴게음식점)")에서 괄호 속 업종을 먼저.</summary>
@@ -69,5 +80,7 @@ public static class SewageCards
 
     private static string Line(SewageRow r) => $"고시 줄: {(r.Group.Length > 0 ? r.Group + " — " : "")}{r.Names}";
     private static string Short(string s) => s.Length <= 20 ? s : s[..20] + "…";
-    private static string Basis(SewageRules r) => $"「{SewageRules.NoticeName}」 별표" + (r.EffectiveDate.Length > 0 ? $" (시행 {r.EffectiveDate})" : "") + " · 하수도법 제34조 · 시행령 제24조";
+    private static string Basis(SewageRules r, SewerChargeRule? charge = null) =>
+        $"「{SewageRules.NoticeName}」 별표" + (r.EffectiveDate.Length > 0 ? $" (시행 {r.EffectiveDate})" : "") + " · 하수도법 제34조 · 시행령 제24조"
+        + " · 하수도법 제61조" + (charge is null ? "" : $" · {charge.Where}");
 }

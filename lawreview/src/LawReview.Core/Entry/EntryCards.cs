@@ -24,7 +24,13 @@ public sealed record JudgmentCard(
     string Stage = "",
     string Group = "",
     string Law = "",
-    string Result = "");
+    string Result = "",
+    // 건축주·중개사 체크리스트(11-28 사용자 지시): 결과 기호 O(원문으로 정해짐)·X(안 됨)·△(건축사 확인 필요). 빈 값 = 기호 없음.
+    string Mark = "",
+    // 검토하지 않고 항목·근거 법규만 나열하는 줄(엔진 판정을 못 받은 소방·피난, 에너지·인증·심의 항목).
+    bool Listed = false,
+    // 체크리스트의 칸 — "" = 위 칸(기본사항·규모·추가 필요사항), "건축사 세부 확인 필요 사항" = 아래 칸(11-28 둘째 지시).
+    string Section = "");
 
 /// <summary>카드 상태 표기. 원문으로 정해진 것만 가능·불가·산정이고, 나머지는 확인 필요다.</summary>
 public static class CardStatus
@@ -74,7 +80,8 @@ public sealed record EntryFacts(
     string? SewerText = null,
     ParkingStandard? ParkingBefore = null,
     ParkingChangeRules? ParkingChange = null,
-    string? Violation = null)
+    string? Violation = null,
+    SewerChargeRule? SewerCharge = null)
 {
     /// <summary>용도지역 판정에 넘기는 표기 — "제2종 근린생활시설(일반음식점)". 분류가 없으면 입력 그대로.</summary>
     public string ZoneUse => Classification?.Result?.ZoneUse(Use) ?? Use.Trim();

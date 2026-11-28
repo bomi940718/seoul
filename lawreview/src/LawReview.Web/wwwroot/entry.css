@@ -42,6 +42,7 @@ a{color:var(--accent)}
 .field input:focus,.field select:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
 .field .hint{display:block;font-size:12px;color:var(--muted);margin-top:3px}
 .row3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.row2{display:grid;grid-template-columns:1fr 1.6fr;gap:8px}
 .go{width:100%;font:inherit;font-weight:700;padding:12px;border:0;border-radius:10px;background:var(--accent);color:#fff;cursor:pointer}
 .go:disabled{opacity:.6;cursor:wait}
 .msg{margin:10px 0 0;font-size:13px;color:var(--no)}
@@ -220,3 +221,74 @@ table.checklist td.cl-me,table.checklist td.cl-law,table.checklist td.cl-q{overf
 .contact .ct-name{font-weight:700;color:var(--ink);font-size:14px;margin-bottom:4px}
 .contact .ct-lines{line-height:1.8}
 .contact a{color:inherit;text-decoration:none;border-bottom:1px dotted #b6bcc6}
+
+/* ── 일시 점검 화면(11-28 둘째) ── */
+.maint{text-align:center;padding:36px 22px}
+.maint-icon{font-size:40px;line-height:1}
+.maint h2{margin:10px 0 8px;font-size:20px}
+.maint p{margin:6px 0;color:var(--ink)}
+.maint .maint-until{font-weight:700;color:var(--accent)}
+.maint .maint-sub{font-size:13px;color:var(--muted);margin:12px auto 18px;max-width:460px}
+.maint .go{max-width:240px;margin:0 auto}
+.quota-note{color:var(--accent)!important;font-weight:600}
+
+/* ── 체크리스트 결과 글자색(11-28 둘째) — 기호 없이 글자만: 초록 가능·없음 · 파랑 해야 할 것 · 보라 건축사 확인 · 빨강 안 됨 ── */
+.rt{font-weight:700;font-size:13px}
+.rt-ok{color:var(--ok)}
+.rt-sum{color:var(--accent)}
+.rt-check{color:var(--check)}
+.rt-no{color:var(--no)}
+.rt-legend{font-size:12px;margin:8px 2px 6px;color:var(--muted)}
+.rt-legend .rt{font-size:12px}
+.cl-lower{margin-top:22px}
+.cl-lower h3{font-size:16px;margin:0 2px 4px;color:var(--check)}
+.cl-lower-note{font-size:12px;color:var(--muted);margin:0 2px 8px}
+
+/* ── (예전) 체크리스트 O · X · △ 기호 — 지난 조회 기록을 열 때만 쓰일 수 있다 ── */
+.mk{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;font-weight:800;font-size:13px;line-height:1;vertical-align:middle}
+.mk-o{background:var(--ok-soft);color:var(--ok)}
+.mk-x{background:var(--no-soft);color:var(--no)}
+.mk-t{background:var(--check-soft);color:var(--check);border-radius:4px}
+.mk-word{font-size:13px;font-weight:600;vertical-align:middle}
+.mk-legend{font-size:12px;color:var(--muted);margin:8px 2px 6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.mk-legend .mk{width:18px;height:18px;font-size:11px;margin-left:6px}
+table.checklist.marked col.c-q{width:260px}
+table.checklist.marked col.c-r{width:220px}
+tr.cl-listed td.cl-q{font-weight:500;color:#374151}
+td.cl-lawname{font-size:12px;color:var(--muted)}
+@media (max-width:720px){
+  table.checklist.marked tr.cl-row{grid-template-areas:"q r" "me me"}
+  table.checklist.marked td.cl-r .mk-word,table.checklist.marked td.cl-r .rt{font-size:12px}
+}
+
+/* ── 기본정보 층별 면적표(11-28) ── */
+.site-floors{margin-top:10px;max-height:340px;overflow:auto;border:1px solid var(--line-soft);border-radius:8px}
+.site-floors table{width:100%;border-collapse:collapse;font-size:13px}
+.site-floors th{position:sticky;top:0;background:#f7f8fa;font-size:12px;color:var(--muted);font-weight:600;text-align:left;padding:6px 10px;border-bottom:1px solid var(--line)}
+.site-floors td{padding:6px 10px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+.site-floors .num{text-align:right;white-space:nowrap}
+.site-floors td:nth-child(2){white-space:nowrap}
+@media (max-width:640px){.site-floors td,.site-floors th{padding:5px 6px}.site-floors td:first-child{max-width:84px;word-break:keep-all}}
+.site-floors tr.hl td{background:#fff4d6;font-weight:700}
+.site-note{font-size:12px;color:#8a6200;margin:6px 2px 0}
+
+/* ── 진행 흐름(11-28) ── */
+.flow{margin:10px 0 12px}
+.flow-title{font-size:15px;margin:4px 0 8px}
+.flow-steps{list-style:none;counter-reset:st;margin:0;padding:0;display:grid;gap:6px}
+.flow-steps li{counter-increment:st;display:grid;grid-template-columns:28px 1fr;column-gap:8px;row-gap:1px;padding:8px 10px;border:1px solid var(--line-soft);border-radius:8px;background:#fbfcfd}
+.flow-steps li::before{content:counter(st);grid-row:span 3;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+.flow-steps b{font-size:14px}
+.flow-steps span{font-size:13px;color:#374151;line-height:1.5}
+.flow-steps small{font-size:11.5px;color:var(--muted)}
+.flow-why{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--accent-soft);font-size:13.5px;line-height:1.6}
+.flow-why p{margin:4px 0 0}
+#startCheck{margin-top:4px}
+
+/* ── 관리자 / 사용자 보기(11-28, 관리자판 처음 화면) ── */
+.view-as{display:flex;align-items:center;gap:4px;font-size:12.5px;color:var(--muted)}
+.view-as span{margin-right:4px}
+.view-as button{border:1px solid var(--line);background:#fff;padding:3px 10px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--muted)}
+.view-as button:first-of-type{border-radius:6px 0 0 6px}
+.view-as button:last-of-type{border-radius:0 6px 6px 0;border-left:0}
+.view-as button.on{background:var(--accent);border-color:var(--accent);color:#fff}

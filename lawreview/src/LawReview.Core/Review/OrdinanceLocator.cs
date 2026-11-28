@@ -147,6 +147,12 @@ public sealed class OrdinanceLocator
         return o with { AnnexTexts = list };
     }
 
+    /// <summary>별표 하나의 본문 줄 — 텍스트로 왔으면 그것을, 아니면 첨부(HWP)를 받아 읽는다(보관). 못 받으면 빈 목록.</summary>
+    public async Task<IReadOnlyList<string>> AnnexLinesAsync(Annex a, CancellationToken ct = default) =>
+        a.Content.Length > 0 ? a.Content.Split('\n')
+        : a.Link.Length > 0 ? await TryAsync(() => _cache.AnnexAsync(_law, a.Link, ct)) ?? Array.Empty<string>()
+        : Array.Empty<string>();
+
     /// <summary>별표 번호 — 제목 머리를 먼저("별표 5 교통약자…" → "5"), 없으면 응답의 번호.</summary>
     internal static string AnnexNo(Annex a) => ParkingRatioResolver.AnnexLabel(a).Replace("별표", "").Trim();
 

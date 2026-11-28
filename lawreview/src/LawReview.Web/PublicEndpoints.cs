@@ -21,6 +21,12 @@ public static class PublicEndpoints
     public static void Map(WebApplication app)
     {
         app.MapPost("/api/public/check", (PublicCheckDto dto) => CheckAsync(dto));
+        // 일시 점검 상태 — 처음·건축주·중개사 화면이 열릴 때 묻는다(대장 서버가 응답하지 않은 뒤 몇 분 동안 점검 화면).
+        app.MapGet("/api/public/status", () =>
+        {
+            var (active, what, until) = PublicStatus.Now();
+            return Results.Ok(new { maintenance = active, message = active ? PublicStatus.Message(what) : "", until = active ? until.ToString("HH:mm") : "" });
+        });
         UseEndpoints.Map(app);
 
         // 건축주 질의(6단계 6-E) — 주소 하나에 5회. 근거는 그 주소 확인 결과에 실린 원문뿐(인용 대조).
@@ -98,9 +104,16 @@ public static class PublicEndpoints
         return Results.Ok(body.ToResponse());
     }
 
-    private sealed record CheckBody(bool Ok, string? Message, object? Data, IReadOnlyList<JudgmentCard>? Cards = null)
+    private sealed record CheckBody(bool Ok, string? Message, object? Data, IReadOnlyList<JudgmentCard>? Cards = null, bool Maintenance = false)
     {
-        public object ToResponse() => Data ?? new { ok = false, message = Message };
+        public object ToResponse() => Data ?? (Maintenance ? new { ok = false, maintenance = true, message = Message } : new { ok = false, message = Message });
+    }
+
+    /// <summary>외부 서버(건축물대장·토지이용계획)가 응답하지 않음 — 반쪽 결과 대신 점검 화면으로.</summary>
+    private static CheckBody Maintenance(string what)
+    {
+        PublicStatus.Mark(what);
+        return new CheckBody(false, PublicStatus.Message(what), null, Maintenance: true);
     }
 
     private static void LogQuery(PublicCheckDto dto, DateTime at, CheckBody body, string refined)
@@ -157,8 +170,15 @@ public static class PublicEndpoints
         var refined = "";
         try
         {
-            var index = await new VworldClient(ApiEndpoints.Http, s.VworldApiKey, s.VworldDomain)
-                .GetLandUseIndexAsync(dto.Address.Trim());
+            LandUseIndex? index;
+            try
+            {
+                index = await new VworldClient(ApiEndpoints.Http, s.VworldApiKey, s.VworldDomain).GetLandUseIndexAsync(dto.Address.Trim());
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                return (Maintenance("토지이용계획(VWorld)"), "");
+            }
             if (index is null) return (Fail("주소를 찾지 못했습니다. 표기를 확인하세요."), "");
             refined = index.RefinedAddress ?? "";
 
@@ -182,6 +202,9 @@ public static class PublicEndpoints
             await Task.WhenAll(registerTask, rulesTask, limitsTask, parkingTask);
 
             var (register, registerError) = registerTask.Result;
+            // 대장 서버가 응답하지 않으면(재시도 뒤에도 503·시간 초과) 대장 없이 판정하지 않는다 — 점검 화면(11-28 사용자 지시).
+            // 대장에 건물이 없는 땅은 오류가 아니라 빈 대장(register.HasBuildings = false)으로 온다.
+            if (register is null && registerError is not null) return (Maintenance("건축물대장(국토교통부 건축HUB)"), refined);
             var unit = EntryCards.UnitFloors(register, dto.Dong, dto.Floor);
             var classification = Classify(SameUseElsewhere(register, unit, use));
             var parking = parkingTask.Result;
@@ -202,6 +225,7 @@ public static class PublicEndpoints
                 await UseEndpoints.LawAsync(s, ProcedureTexts.RuleId), await UseEndpoints.LawAsync(s, ProcedureTexts.ManageActId));
 
             var (sewage, sewerText) = await UseEndpoints.SewageAsync(s);
+            var sewerCharge = await UseEndpoints.SewerChargeAsync(s, index.Province, index.City);
             // 용도변경·증축 주차(주차장법 시행령 제6조④ · 별표 1 비고 5·7) — 변경 전 용도(대장 칸의 호)의 설치기준도 찾는다.
             var parkingChange = work == EntryWork.신축 ? null
                 : ParkingChangeRules.Parse(await UseEndpoints.LawAsync(s, ParkingRatioResolver.ParkingDecreeId));
@@ -213,10 +237,27 @@ public static class PublicEndpoints
                 rulesTask.Result, limitsTask.Result, register, parking, classification, changeRules, before, sunlight, accessibility,
                 dto.Floors is > 0 ? dto.Floors : null, dto.BuildingArea is > 0 ? dto.BuildingArea : null, texts,
                 await UseEndpoints.FireAsync(s), dto.Dong, dto.FloorsBelow is >= 0 ? dto.FloorsBelow : null, sewage, sewerText,
-                parkingBefore, parkingChange, violation);
+                parkingBefore, parkingChange, violation, sewerCharge);
 
-            // 요약 검토서 항목·소방·인증(엔진, AI 없이) — 건축사 검토서와 같은 항목·같은 원문 기준(11-25 사용자: "요약 법규에 들어가는 건 다 있어야").
-            var cards = EngineCards.Merge(EntryCards.Build(facts), await EngineRowsAsync(s, facts, index.RefinedAddress ?? "", index.Province, index.City, dto));
+            // 체크리스트 줄 구성(11-28 사용자 지시) — 기본사항·규모·추가 필요사항은 판정, 소방·피난과 에너지·인증·심의는 항목·근거 법규만
+            // (검토하지 않으므로 엔진을 돌리지 않는다). 신축·증축의 허가·신고는 건축법 제14조①·영 제11조 원문(6-A WorkTypeRules).
+            WorkLine? workLine = null;
+            if (work != EntryWork.용도변경)
+            {
+                var act = await UseEndpoints.LawAsync(s, WorkTypeRules.ActId);
+                var decree = await UseEndpoints.LawAsync(s, WorkTypeRules.DecreeId);
+                if (act is not null && decree is not null)
+                {
+                    var p = EngineCards.ToProject(facts, index.RefinedAddress ?? "", index.Province, index.City, dto.Floors, dto.BuildingArea);
+                    if (register?.Buildings.FirstOrDefault(b => !b.IsAnnex) is { FloorsAbove: > 0 } main) p.ExistingScale = $"지상 {main.FloorsAbove}층";
+                    workLine = WorkTypeRules.Evaluate(act, decree, p).Procedure;
+                }
+            }
+            // 아래 칸 「건축사 세부 확인 필요 사항」(소방·피난, 에너지·인증·심의)은 예전처럼 엔진 규칙 판정 내용을 싣는다(11-28 둘째 지시).
+            var checklist = ChecklistLoader.LoadDefault();
+            var engineRows = await EngineRowsAsync(s, facts, index.RefinedAddress ?? "", index.Province, index.City, dto, checklist);
+            var cards = EntryLayout.Arrange(EntryCards.Build(facts), facts, workLine, checklist, engineRows);
+            PublicStatus.Clear();
             return (new CheckBody(true, null, new
             {
                 ok = true,
@@ -236,6 +277,12 @@ public static class PublicEndpoints
                     buildingArea = register.TotalBuildingArea,
                     grossFloorArea = register.TotalGrossFloorArea,
                     approvalDate = register.Buildings.FirstOrDefault(b => !b.IsAnnex)?.ApprovalDate ?? "",
+                    // 기본정보 표(11-28): 동마다 높이·층수, 층마다 용도·면적 — 대장에 있는 값만(높이가 없으면 비움).
+                    buildings = register.Buildings.Select(b => new
+                    {
+                        dong = b.DisplayName, height = b.Height, floorsAbove = b.FloorsAbove, floorsBelow = b.FloorsBelow, annex = b.IsAnnex,
+                        floors = b.Floors.OrderByDescending(x => x.SortKey).Select(x => new { label = x.Label, use = x.Use, area = x.Area }),
+                    }),
                 },
                 registerError,
                 unit = unit.Select(f => new { f.DongName, f.Label, f.Use, f.Area }),
@@ -255,19 +302,17 @@ public static class PublicEndpoints
     private static ReviewCache _engineCache = new();
 
     /// <summary>
-    /// 건축사 검토 엔진을 AI 없이 돌려 요약 검토서 항목·소방·인증 줄을 만든다(<see cref="EngineCards"/>).
-    /// 엔진이 실패해도 입구 카드는 나가야 하므로 빈 목록을 돌려준다.
+    /// 건축사 검토 엔진을 AI 없이(원문 규칙 판정 <see cref="RuleJudge"/>) 돌려 아래 칸(소방·피난, 에너지·인증·심의) 줄을 만든다.
+    /// 엔진이 실패해도 위 칸은 나가야 하므로 빈 목록을 돌려준다(그때 아래 칸은 항목·근거 법규만).
     /// </summary>
     private static async Task<IReadOnlyList<JudgmentCard>> EngineRowsAsync(AppSettings s, EntryFacts f, string address,
-        string province, string city, PublicCheckDto dto)
+        string province, string city, PublicCheckDto dto, IReadOnlyList<ChecklistItem> all)
     {
         if (_engineCache.Expired) _engineCache = new ReviewCache();
-        var all = ChecklistLoader.LoadDefault();
-        var pick = EngineCards.Items
+        var pick = EntryLayout.DetailItems
             .Select(x => (Item: all.FirstOrDefault(i => i.Id == x.Id), x.Group))
             .Where(x => x.Item is not null).ToList();
         var project = EngineCards.ToProject(f, address, province, city, dto.Floors, dto.BuildingArea);
-        // AI 대신 원문 규칙 판정 — 숫자·용도 목록으로 정해지는 항목은 결론을 내고, 규칙이 없는 항목만 건축사 확인으로 남는다(11-26).
         var catalog = await UseEndpoints.CatalogAsync(s);
         var judge = new RuleJudge(EngineCards.RuleFactsOf(f, dto.Floors, dto.BuildingArea,
             catalog?.Classes.Select(c => c.Name) ?? Array.Empty<string>()));

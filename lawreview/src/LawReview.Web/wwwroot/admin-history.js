@@ -45,6 +45,8 @@
   }
 
   async function load() {
+    // 처음 화면에서 「사용자 보기」를 골랐으면 공개 화면처럼 관리자 칸을 띄우지 않는다(11-28).
+    try { if (localStorage.getItem("lawreview.viewAs") === "user" && !currentId) return; } catch { /* 무시 */ }
     let p;
     try {
       const r = await fetch("/api/history/public");

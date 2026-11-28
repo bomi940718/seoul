@@ -22,38 +22,36 @@
   <section class="panel">
     <h2>이 자리에 이 업종이 들어올 수 있나</h2>
 
-    <label class="field"><span>주소</span>
-      <input id="address" placeholder="지번 또는 도로명 주소" autocomplete="street-address">
-    </label>
-    <div class="row3">
-      <label class="field"><span>동</span><input id="dong" placeholder="예: 101"></label>
-      <label class="field"><span>층</span><input id="floor" placeholder="예: 2, 지하1"></label>
-      <label class="field"><span>호</span><input id="ho" placeholder="예: 201"></label>
+    <!-- 진행 흐름(11-28 사용자 지시) — 공사 종류를 고르면 전체 흐름과 법규검토가 왜 필요한지 먼저 보이고, 그다음 입력 -->
+    <div class="flow" id="flow"></div>
+    <button class="go" id="startCheck">이 주소로 법규검토 시작</button>
+    <div id="formBody" hidden>
+      <label class="field"><span>주소</span>
+        <input id="address" placeholder="지번 또는 도로명 주소" autocomplete="street-address">
+      <span class="hint quota-note">주소 조회는 1인당 2회까지 가능합니다.</span>
+      </label>
+      <div class="row2">
+        <label class="field"><span>층</span><input id="floor" placeholder="예: 2, 지하1"></label>
+        <label class="field"><span>동 (건물이 여러 동일 때만)</span><input id="dong" placeholder="모르면 비워 두세요"></label>
+      </div>
+      <p class="hint">층만 적으면 됩니다 — 호수는 적지 않아도 됩니다.</p>
+      <label class="field"><span>들어올 업종</span>
+        <input id="use" placeholder="예: 일반음식점, 학원, 휴게음식점" autocomplete="off">
+        <span class="hint">업종을 치면 건축법 시행령 별표 1(현행 원문)에서 그 낱말이 나오는 목을 보여 줍니다</span>
+      </label>
+      <label class="field"><span>쓰는 면적 (㎡)</span>
+        <input id="area" inputmode="decimal" placeholder="예: 85">
+        <span class="hint">같은 층을 나눠 쓰면 내가 쓸 칸의 면적만 적으세요</span>
+      </label>
+      <button class="go" id="go">확인하기</button>
+      <p class="save-note">넣은 주소와 확인 결과는 문의에 답하기 위해 저장됩니다.</p>
+      <p class="msg" id="msg" hidden></p>
     </div>
-    <label class="field"><span>들어올 업종</span>
-      <input id="use" placeholder="예: 일반음식점, 학원, 휴게음식점" autocomplete="off">
-      <span class="hint">업종을 치면 건축법 시행령 별표 1(현행 원문)에서 그 낱말이 나오는 목을 보여 줍니다</span>
-    </label>
-    <label class="field"><span>쓰는 면적 (㎡)</span>
-      <input id="area" inputmode="decimal" placeholder="예: 85">
-      <span class="hint">비우면 주차 대수는 세지 않습니다</span>
-    </label>
-    <label class="field"><span>건축물대장의 '위반건축물' 표시</span>
-      <select id="violation">
-        <option value="">모름 (발급본을 아직 안 봄)</option>
-        <option value="없음">없음</option>
-        <option value="있음">있음</option>
-      </select>
-      <span class="hint">정부24 건축물대장(표제부) 발급본 위쪽에 찍힙니다 — 공개 조회 자료에는 없습니다</span>
-    </label>
-    <button class="go" id="go">확인하기</button>
-    <p class="save-note">넣은 주소와 확인 결과는 문의에 답하기 위해 저장됩니다.</p>
-    <p class="msg" id="msg" hidden></p>
   </section>
 
   <section id="result" hidden>
     <section class="panel site" id="site"></section>
-    <p class="guide">원문에서 정해지는 것만 판정합니다. 결과 칸에 "건축사"가 붙은 줄은 건축사에게 확인하세요.</p>
+    <p class="guide">원문에서 정해지는 것만 O · X로 판정합니다. △는 건축사에게 확인하세요.</p>
     <div class="use-warn-banner" id="useWarn" hidden></div>
     <div class="cards" id="cards"></div>
   </section>

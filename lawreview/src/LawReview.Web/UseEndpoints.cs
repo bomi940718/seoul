@@ -140,6 +140,27 @@ public static class UseEndpoints
         }
     }
 
+    private static readonly Dictionary<string, (DateTime At, SewerChargeRule? Rule)> _sewerCharge = new();
+
+    /// <summary>하수도 원인자부담금 기준(하수도법 제61조를 받은 지자체 조례 — 기초 → 광역). 지자체마다 12시간 보관. 못 찾으면 null.</summary>
+    internal static async Task<SewerChargeRule?> SewerChargeAsync(AppSettings s, string province, string city)
+    {
+        var key = $"{province}|{city}";
+        lock (Gate)
+            if (_sewerCharge.TryGetValue(key, out var c) && DateTime.UtcNow - c.At < TimeSpan.FromHours(12)) return c.Rule;
+        if (s.MolegApiKey.Length == 0) return null;
+        try
+        {
+            var rule = await SewerCharge.FindAsync(new OrdinanceLocator(new MolegClient(ApiEndpoints.Http, s.MolegApiKey)), province, city);
+            lock (Gate) _sewerCharge[key] = (DateTime.UtcNow, rule);
+            return rule;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException or TaskCanceledException)
+        {
+            return null;
+        }
+    }
+
     internal static async Task<FireSystemRules?> FireAsync(AppSettings s)
     {
         lock (Gate)
