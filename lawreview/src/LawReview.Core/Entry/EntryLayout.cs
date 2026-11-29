@@ -4,9 +4,11 @@ namespace LawReview.Core.Entry;
 
 /// <summary>
 /// 건축주·중개사 체크리스트의 줄 구성(11-28 사용자 지시) — 결과는 O(원문으로 정해짐) · X(안 됨) · △(건축사 확인 필요) 셋으로만.
-///  · 기본사항: (업종) 가능 여부 [용도 분류 + 용도지역 + 지금 → 바꿀 용도 + 지구단위계획] · 허가 · 신고 [펼치면 낼 서류] · (신축) 해체 · 위반건축물
-///  · 규모: 건폐율 · 용적률 · 주차
-///  · 추가 필요사항: 장애인 편의시설 · 정화조 · 오수
+///  · 기본사항: (업종) 가능 여부 [용도 분류 + 용도지역 + 지금 → 바꿀 용도 + 지구단위계획] · 교육환경보호구역 · (신축 · 증축) 지목 · 도로 접면 ·
+///    허가 · 신고 [펼치면 낼 서류] · (신축) 해체 · 위반건축물
+///  · 규모: 건폐율 · 용적률 · 주차 · 군사 관련 구역(높이 협의)
+///  · 추가 필요사항: 장애인 편의시설 · 정화조 · 오수 · (신축 · 증축) 승강기 · 다중이용업소 안전시설
+///    (11-29 여섯 줄은 <see cref="SiteCards"/>가 원문으로 정한다)
 ///  · 아래 칸 「건축사 세부 확인 필요 사항」(11-28 둘째 지시 — 위 세 묶음과 따로): 소방 · 피난 / 에너지 · 인증 · 심의.
 ///    내용(원문 기준·이 건물·결과)은 예전처럼 보인다 — 엔진 규칙 판정(<see cref="EngineCards"/>) 줄. 엔진 줄이 없으면 항목·근거 법규만.
 /// 뺀 줄: 건축사 설계(문의로 이어지게 하려는 화면이라 늘 필요), 가로구역 높이·건축선·대지 안의 공지·일조·조경·공개공지.
@@ -42,11 +44,17 @@ public static class EntryLayout
         IReadOnlyList<ChecklistItem> checklist, IReadOnlyList<JudgmentCard>? engine = null)
     {
         JudgmentCard? By(string id) => cards.FirstOrDefault(c => c.Id == id);
+        var site = SiteCards.Build(f);
+        JudgmentCard? Site(string id) => site.FirstOrDefault(c => c.Id == id);
+        void AddSite(List<JudgmentCard> list, string id) { if (Site(id) is { } c) list.Add(c); }
         var rows = new List<JudgmentCard>();
         var change = f.Work == EntryWork.용도변경;
 
         // ── 기본사항 ──
         rows.Add(UseRow(f, By("use"), By("zone"), By("change"), By("district")));
+        AddSite(rows, SiteCards.IdSchool);
+        AddSite(rows, SiteCards.IdJimok);
+        AddSite(rows, SiteCards.IdRoad);
         if (change && By("procedure") is { } proc)
         {
             var docs = By("documents");
@@ -98,6 +106,7 @@ public static class EntryLayout
                 ? pk with { Group = G규모, Status = CardStatus.확인필요, Verdict = "면적 누락으로 주차대수 산정 불가", Result = "면적 누락", Mark = T }
                 : pk with { Group = G규모, Mark = MarkOf(pk) });
         }
+        AddSite(rows, SiteCards.IdMilitary);
 
         // ── 추가 필요사항 ──
         // 면적이 없어 못 정한 줄은 주차와 같은 말로 알린다("면적 누락으로 … 불가"). 면적과 상관없이 정해진 줄은 그대로.
@@ -110,6 +119,8 @@ public static class EntryLayout
             rows.Add(missing && sep.Status == CardStatus.확인필요
                 ? sep with { Title = "정화조 · 오수 · 원인자부담금", Group = G추가, Verdict = "면적 누락으로 오수량 · 원인자부담금 산정 불가", Result = "면적 누락", Mark = T }
                 : sep with { Title = "정화조 · 오수 · 원인자부담금", Group = G추가, Mark = sep.Status == CardStatus.확인필요 || sep.NeedsArchitect ? T : O });
+        AddSite(rows, SiteCards.IdElevator);
+        AddSite(rows, SiteCards.IdMultiUse);
 
         // ── 아래 칸 「건축사 세부 확인 필요 사항」: 소방 · 피난 / 에너지 · 인증 · 심의 — 엔진 판정 내용 그대로(없으면 나열만) ──
         if (By("fire") is { } fire) rows.Add(fire with { Group = G소방, Mark = MarkOf(fire), Section = SectionDetail });

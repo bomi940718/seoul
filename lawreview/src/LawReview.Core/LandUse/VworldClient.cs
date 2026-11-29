@@ -172,6 +172,30 @@ public sealed class VworldClient
     }
 
     /// <summary>
+    /// PNU → 토지특성(국토교통부 개별공시지가 조사 항목) — 도로접면(예: 중로각지 · 세로(불) · 맹지)과 지목.
+    /// 해마다 한 줄씩 쌓여 오므로 가장 최근 기준연도의 줄을 쓴다. 없으면 null.
+    /// </summary>
+    public async Task<LandCharacteristics?> GetLandCharacteristicsAsync(string pnu, CancellationToken ct = default)
+    {
+        var uri = new Uri($"https://api.vworld.kr/ned/data/getLandCharacteristics?pnu={Uri.EscapeDataString(pnu)}" +
+                          $"&numOfRows=100&key={Uri.EscapeDataString(_key)}&domain={Uri.EscapeDataString(_domain)}");
+        using var doc = JsonDocument.Parse(await GetStringAsync(uri, ct));
+        return ParseLandCharacteristics(doc.RootElement);
+    }
+
+    internal static LandCharacteristics? ParseLandCharacteristics(JsonElement root)
+    {
+        if (!root.TryGetProperty("landCharacteristicss", out var outer)) return null;
+        if (!outer.TryGetProperty("field", out var field)) return null;
+        var items = field.ValueKind == JsonValueKind.Array ? field.EnumerateArray().ToList() : new List<JsonElement> { field };
+        var latest = items.Where(i => i.ValueKind == JsonValueKind.Object)
+            .OrderByDescending(i => int.TryParse(GetString(i, "stdrYear"), out var y) ? y : 0).FirstOrDefault();
+        if (latest.ValueKind != JsonValueKind.Object) return null;
+        return new LandCharacteristics(GetString(latest, "stdrYear") ?? "", GetString(latest, "lndcgrCodeNm") ?? "",
+            GetString(latest, "roadSideCodeNm") ?? "", GetString(latest, "ladUseSittnNm") ?? "");
+    }
+
+    /// <summary>
     /// 주소 한 번으로 땅 정보 색인 조회: PNU + 용도지역 목록 + 대지면적·지목 + 광역/기초 지자체명.
     /// 토지대장 조회가 실패해도 용도지역까지는 반환한다 (부분 성공 허용).
     /// </summary>
@@ -262,6 +286,9 @@ public sealed record PnuResult(string Pnu, string RefinedAddress)
     public double? X { get; init; }
     public double? Y { get; init; }
 }
+
+/// <summary>토지특성 — 기준연도 · 지목 · 도로접면 · 이용상황(개별공시지가 조사 항목, 그 땅에 딸린 사실).</summary>
+public sealed record LandCharacteristics(string Year, string Category, string RoadSide, string UseSituation);
 
 /// <summary>토지대장 정보 (그 땅에 딸린 사실).</summary>
 public sealed record LandRegister(double? Area, string Category, string LegalDongName);

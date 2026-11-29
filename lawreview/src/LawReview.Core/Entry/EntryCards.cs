@@ -81,7 +81,15 @@ public sealed record EntryFacts(
     ParkingStandard? ParkingBefore = null,
     ParkingChangeRules? ParkingChange = null,
     string? Violation = null,
-    SewerChargeRule? SewerCharge = null)
+    SewerChargeRule? SewerCharge = null,
+    // 11-29 여섯 줄(지목 · 도로 접면 · 교육환경 · 군사 · 승강기 · 다중이용업) — 원문 조문과 땅의 사실(토지대장 지목 · 토지특성 도로접면).
+    SiteTexts? Site = null,
+    string? SiteCategory = null,
+    string? RoadSide = null,
+    string? SiteYear = null,
+    string? SiteUseSituation = null,
+    // 용도변경에서 고른 층(입력 그대로 — "2", "지하1") — 다중이용업 음식점 · 게임제공업의 지하층 기준 · 1층 예외에 쓴다.
+    string? UnitFloorLabel = null)
 {
     /// <summary>용도지역 판정에 넘기는 표기 — "제2종 근린생활시설(일반음식점)". 분류가 없으면 입력 그대로.</summary>
     public string ZoneUse => Classification?.Result?.ZoneUse(Use) ?? Use.Trim();

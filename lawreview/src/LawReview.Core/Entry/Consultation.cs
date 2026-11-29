@@ -25,16 +25,20 @@ public sealed record RegisteredArchitect(
 
 /// <summary>
 /// 등록 건축사 목록(11-29 사용자 지시: "법규검토가 끝나면 최하단에 문의하기 → 등록 건축사 선택 → 상담 연결").
-/// <c>%APPDATA%\LawReview\architects.json</c>(배열)이 있으면 그것을, 없으면 기본 한 곳(운영 사무소 — 화면 맨 아래 연락처와 같은 값)을 쓴다.
+/// <c>%APPDATA%\LawReview\architects.json</c>(배열)이 있으면 그것을, 없으면 기본 등록 건축사(Defaults)를 쓴다.
 /// 건축사를 늘릴 때는 그 파일만 고치면 된다(다시 빌드하지 않음).
 /// </summary>
 public static class RegisteredArchitects
 {
-    public static readonly RegisteredArchitect Default = new(
-        "miyouhun", "미유헌종합건축사사무소", "경기 안양",
-        "법규검토 · 신축 · 증축 · 용도변경 설계",
-        "010-8512-0546", "bomi940718@gmail.com", "미유헌건축", "miyouhun", "경기도 안양시 동안구 시민대로161 1026호",
-        "https://pf.kakao.com/_WYxgsX");   // 채널 QR(11-29 사용자 제공)이 가리키는 주소 — 1:1 채팅 켜져 있음 확인
+    /// <summary>
+    /// 기본 등록 건축사(11-29 사용자 지시: "등록건축사는 현재 김주영 / 010-3385-1213, 백보미 / 010-8512-0546 두 개만" — 사무소 한 곳 카드는 없앤다).
+    /// 백보미 건축사는 미유헌 카카오톡 채널(채널 QR 11-29, 1:1 채팅 켜짐 확인)로 상담이 이어지고, 김주영 건축사는 채널이 없어 신청서(전화번호)로 받는다.
+    /// </summary>
+    public static readonly IReadOnlyList<RegisteredArchitect> Defaults = new[]
+    {
+        new RegisteredArchitect("kim-juyoung", "김주영 건축사", Phone: "010-3385-1213"),
+        new RegisteredArchitect("baek-bomi", "백보미 건축사", Phone: "010-8512-0546", Kakao: "미유헌건축", KakaoUrl: "https://pf.kakao.com/_WYxgsX"),
+    };
 
     public static string FilePath => Path.Combine(DataLocation.Root, "architects.json");
 
@@ -51,7 +55,7 @@ public static class RegisteredArchitects
         {
             // 파일이 깨졌으면 기본 목록 — 상담 칸이 비지 않게.
         }
-        return new[] { Default };
+        return Defaults;
     }
 }
 

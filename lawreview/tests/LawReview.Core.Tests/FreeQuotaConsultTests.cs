@@ -83,8 +83,15 @@ public sealed class FreeQuotaConsultTests : IDisposable
         Assert.Equal(expected, RegisteredArchitect.ChatUrlOf(url));
 
     [Fact]
-    public void 기본_건축사는_카카오톡_채널로_이어진다() =>
-        Assert.Equal("https://pf.kakao.com/_WYxgsX/chat", RegisteredArchitects.Default.KakaoChatUrl);
+    public void 기본_등록_건축사는_김주영_백보미_두_분이고_백보미_건축사는_카카오톡_채널로_이어진다()
+    {
+        var list = RegisteredArchitects.Defaults;
+        Assert.Equal(new[] { "김주영 건축사", "백보미 건축사" }, list.Select(a => a.Name));
+        Assert.Equal(new[] { "010-3385-1213", "010-8512-0546" }, list.Select(a => a.Phone));
+        Assert.Equal("", list[0].KakaoChatUrl);                                   // 김주영 건축사 — 신청서로
+        Assert.Equal("https://pf.kakao.com/_WYxgsX/chat", list[1].KakaoChatUrl);
+        Assert.DoesNotContain(list, a => a.Name.Contains("미유헌종합건축사사무소"));   // 사무소 한 곳 카드는 없앤다
+    }
 
     [Theory]
     [InlineData("203.0.113.7", "1.1.1.1, 198.51.100.9", "127.0.0.1", "203.0.113.7")]   // 터널 머리글이 먼저
@@ -94,13 +101,13 @@ public sealed class FreeQuotaConsultTests : IDisposable
         Assert.Equal(expected, FreeQuota.ClientIp(cf, xff, remote));
 
     [Fact]
-    public void 등록_건축사_파일이_없거나_깨지면_기본_한_곳()
+    public void 등록_건축사_파일이_없거나_깨지면_기본_등록_건축사()
     {
-        Assert.Equal(new[] { RegisteredArchitects.Default }, RegisteredArchitects.Load(Path.Combine(_dir, "없음.json")));
+        Assert.Equal(RegisteredArchitects.Defaults, RegisteredArchitects.Load(Path.Combine(_dir, "없음.json")));
         Directory.CreateDirectory(_dir);
         var broken = Path.Combine(_dir, "broken.json");
         File.WriteAllText(broken, "{ 깨진");
-        Assert.Equal("miyouhun", Assert.Single(RegisteredArchitects.Load(broken)).Id);
+        Assert.Equal(new[] { "kim-juyoung", "baek-bomi" }, RegisteredArchitects.Load(broken).Select(x => x.Id));
     }
 
     [Fact]

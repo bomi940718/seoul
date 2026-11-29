@@ -339,6 +339,20 @@ public static class PublicEndpoints
             var texts = ProcedureTexts.From(await UseEndpoints.LawAsync(s, ProcedureTexts.ActId),
                 await UseEndpoints.LawAsync(s, ProcedureTexts.RuleId), await UseEndpoints.LawAsync(s, ProcedureTexts.ManageActId));
 
+            // 11-29 여섯 줄(지목 · 도로 접면 · 교육환경 · 군사 · 승강기 · 다중이용업) — 법령 원문(12시간 보관)과 토지특성(도로접면).
+            var siteLawTasks = SiteTexts.LawIds.Distinct().ToDictionary(id => id, id => UseEndpoints.LawAsync(s, id));
+            LandCharacteristics? landChar = null;
+            try
+            {
+                landChar = await new VworldClient(ApiEndpoints.Http, s.VworldApiKey, s.VworldDomain).GetLandCharacteristicsAsync(index.Pnu);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException or TaskCanceledException)
+            {
+                // 도로접면은 있으면 좋은 사실 — 못 받으면 그 줄만 "도로 확인"으로 남는다.
+            }
+            await Task.WhenAll(siteLawTasks.Values);
+            var siteTexts = SiteTexts.From(siteLawTasks.ToDictionary(kv => kv.Key, kv => kv.Value.Result));
+
             var (sewage, sewerText) = await UseEndpoints.SewageAsync(s);
             var sewerCharge = await UseEndpoints.SewerChargeAsync(s, index.Province, index.City);
             // 용도변경·증축 주차(주차장법 시행령 제6조④ · 별표 1 비고 5·7) — 변경 전 용도(대장 칸의 호)의 설치기준도 찾는다.
@@ -352,7 +366,11 @@ public static class PublicEndpoints
                 rulesTask.Result, limitsTask.Result, register, parking, classification, changeRules, before, sunlight, accessibility,
                 dto.Floors is > 0 ? dto.Floors : null, dto.BuildingArea is > 0 ? dto.BuildingArea : null, texts,
                 await UseEndpoints.FireAsync(s), dto.Dong, dto.FloorsBelow is >= 0 ? dto.FloorsBelow : null, sewage, sewerText,
-                parkingBefore, parkingChange, violation, sewerCharge);
+                parkingBefore, parkingChange, violation, sewerCharge,
+                Site: siteTexts,
+                SiteCategory: index.Category is { Length: > 0 } cat ? cat : landChar?.Category,
+                RoadSide: landChar?.RoadSide, SiteYear: landChar?.Year, SiteUseSituation: landChar?.UseSituation,
+                UnitFloorLabel: work == EntryWork.용도변경 ? dto.Floor : null);
 
             // 체크리스트 줄 구성(11-28 사용자 지시) — 기본사항·규모·추가 필요사항은 판정, 소방·피난과 에너지·인증·심의는 항목·근거 법규만
             // (검토하지 않으므로 엔진을 돌리지 않는다). 신축·증축의 허가·신고는 건축법 제14조①·영 제11조 원문(6-A WorkTypeRules).
@@ -386,6 +404,7 @@ public static class PublicEndpoints
                     zones = index.Zones,
                     area = index.Area,
                     category = index.Category,
+                    roadSide = landChar?.RoadSide,
                     x = index.X,
                     y = index.Y,
                 },
