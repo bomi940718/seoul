@@ -33,7 +33,8 @@ public static class RegisteredArchitects
     public static readonly RegisteredArchitect Default = new(
         "miyouhun", "미유헌종합건축사사무소", "경기 안양",
         "법규검토 · 신축 · 증축 · 용도변경 설계",
-        "010-8512-0546", "bomi940718@gmail.com", "미유헌건축", "miyouhun", "경기도 안양시 동안구 시민대로161 1026호");
+        "010-8512-0546", "bomi940718@gmail.com", "미유헌건축", "miyouhun", "경기도 안양시 동안구 시민대로161 1026호",
+        "https://pf.kakao.com/_WYxgsX");   // 채널 QR(11-29 사용자 제공)이 가리키는 주소 — 1:1 채팅 켜져 있음 확인
 
     public static string FilePath => Path.Combine(DataLocation.Root, "architects.json");
 

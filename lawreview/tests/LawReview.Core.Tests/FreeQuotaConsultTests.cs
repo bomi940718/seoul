@@ -82,6 +82,10 @@ public sealed class FreeQuotaConsultTests : IDisposable
     public void 카카오톡_채널_대화창_주소(string url, string expected) =>
         Assert.Equal(expected, RegisteredArchitect.ChatUrlOf(url));
 
+    [Fact]
+    public void 기본_건축사는_카카오톡_채널로_이어진다() =>
+        Assert.Equal("https://pf.kakao.com/_WYxgsX/chat", RegisteredArchitects.Default.KakaoChatUrl);
+
     [Theory]
     [InlineData("203.0.113.7", "1.1.1.1, 198.51.100.9", "127.0.0.1", "203.0.113.7")]   // 터널 머리글이 먼저
     [InlineData("", "1.1.1.1, 198.51.100.9", "127.0.0.1", "198.51.100.9")]            // 앞쪽은 꾸밀 수 있어 마지막 값
