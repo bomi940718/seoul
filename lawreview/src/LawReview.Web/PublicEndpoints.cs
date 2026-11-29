@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text.Json;
 using LawReview.Core;
@@ -47,6 +48,25 @@ public static class PublicEndpoints
             var (active, what, until) = PublicStatus.Now();
             return Results.Ok(new { maintenance = active, message = active ? PublicStatus.Message(what) : "", until = active ? until.ToString("HH:mm") : "" });
         });
+        // 결과 화면 사진 칸 — 그 자리 항공사진(브이월드, 11-29). 키는 서버에만 있고 화면은 좌표만 보낸다.
+        // 한국 범위 밖 좌표는 받지 않고, 같은 자리는 한 번만 받아 둔다(공개 주소라 남이 키를 쓰게 두지 않으려고).
+        app.MapGet("/api/public/aerial", async (double x, double y) =>
+        {
+            if (x is < 124 or > 132 || y is < 33 or > 39) return Results.BadRequest();
+            var key = FormattableString.Invariant($"{Math.Round(x, 5)},{Math.Round(y, 5)}");
+            if (!AerialCache.TryGetValue(key, out var img))
+            {
+                var s = AppSettings.Load();
+                if (s.VworldApiKey.Length == 0) return Results.NotFound();
+                (byte[] Bytes, string ContentType)? got;
+                try { got = await new VworldClient(ApiEndpoints.Http, s.VworldApiKey, s.VworldDomain).GetAerialImageAsync(x, y); }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { got = null; }
+                if (got is null) return Results.NotFound();
+                if (AerialCache.Count > 300) AerialCache.Clear();
+                AerialCache[key] = img = got.Value;
+            }
+            return Results.File(img.Bytes, img.ContentType);
+        });
         UseEndpoints.Map(app);
 
         // 건축주 질의(6단계 6-E) — 주소 하나에 5회. 근거는 그 주소 확인 결과에 실린 원문뿐(인용 대조).
@@ -56,6 +76,7 @@ public static class PublicEndpoints
     }
 
     private static bool _enforceFree;
+    private static readonly ConcurrentDictionary<string, (byte[] Bytes, string ContentType)> AerialCache = new();
 
     private static string IpOf(HttpContext ctx) => FreeQuota.ClientIp(
         ctx.Request.Headers["CF-Connecting-IP"].ToString(), ctx.Request.Headers["X-Forwarded-For"].ToString(),
@@ -363,6 +384,8 @@ public static class PublicEndpoints
                     zones = index.Zones,
                     area = index.Area,
                     category = index.Category,
+                    x = index.X,
+                    y = index.Y,
                 },
                 building = register is null ? null : new
                 {

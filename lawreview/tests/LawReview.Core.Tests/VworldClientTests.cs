@@ -25,6 +25,21 @@ public class VworldClientTests
         Assert.NotNull(result);
         Assert.Equal("3020015200104070005", result!.Pnu);   // 19자리 필지고유번호
         Assert.Equal("대전광역시 유성구 둔곡동 407-5", result.RefinedAddress);
+        Assert.Null(result.X);                                   // 이 픽스처에는 좌표 칸이 없다
+    }
+
+    [Fact]
+    public void 지번_응답의_좌표도_같이_읽는다()
+    {
+        // 실제 getCoord(PARCEL) 응답은 refined와 함께 result.point(경위도 문자열)를 준다 — 결과 화면 항공사진 자리(11-29).
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"response":{"status":"OK","result":{"crs":"EPSG:4326","point":{"x":"126.92341","y":"37.55682"}},
+              "refined":{"text":"서울특별시 마포구 동교동 153-8","structure":{"level4LC":"1144012000101530008"}}}}
+            """);
+        var result = VworldClient.ParsePnu(doc.RootElement);
+        Assert.NotNull(result);
+        Assert.Equal(126.92341, result!.X!.Value, 5);
+        Assert.Equal(37.55682, result.Y!.Value, 5);
     }
 
     [Fact]

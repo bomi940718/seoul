@@ -106,70 +106,157 @@ const SCOPE = {
 
 const STEPS = ["공사 종류", "진행 절차", "필요한 이유", "법규검토", "건축사 상담"];
 
-// ── 화면 뼈대 ────────────────────────────────────────────────
+// ── 대략 일정(11-29 사용자 제공 — 건축사 실무 기준). 법에 처리 기한이 있는 단계(신고 수리 통지 · 사용승인 검사 등)는 원문으로 따로 붙일 것 ──
+// 신축 규모(사용자 기준): 소규모 = 단독 · 다가구 · 다세대주택 — 경계 1,000㎡는 건축법 시행령 별표 1의 다가구 · 다세대 정의(주택으로 쓰는
+// 1개 동의 바닥면적 합계 1천㎡ 미만, 11-29 원문 확인)와 같다. 중규모 = 근린생활시설 · 사옥 등(3,000㎡ 이하), 대규모 = 3,000㎡ 초과.
+// w = 막대 길이용 대략 개월 수(가운데 값) — 화면에는 글자(기간)만 보이고 막대는 비율만 쓴다.
+const SCALES = {
+  "소규모": "단독 · 다가구 · 다세대주택 (주택 바닥면적 합계 1,000㎡ 미만)",
+  "중규모": "근린생활시설 · 사옥 등 (연면적 3,000㎡ 이하)",
+  "대규모": "연면적 3,000㎡ 초과",
+};
+const SCHEDULE = {
+  "용도변경": { "": { design: ["2~3주", 0.6, "기존 도면이 있는지에 따라 다릅니다."], permit: ["2~3주", 0.6], build: ["1~2개월 이상", 1.5, "인테리어 범위에 따라 다릅니다."] } },
+  "증축": { "": { design: ["2~3개월", 2.5], permit: ["1~2개월", 1.5], build: ["3~6개월", 4.5] } },
+  "신축": {
+    "소규모": { design: ["3개월 이상", 3.5], permit: ["1~2개월", 1.5, "심의 대상이면 기간이 늘어납니다."], build: ["6~10개월", 8] },
+    "중규모": { design: ["6개월", 6], permit: ["1.5~3개월", 2.25, "심의 대상이면 기간이 늘어납니다."], build: ["8~10개월", 9] },
+    "대규모": { design: ["1년", 12], permit: ["3개월", 3, "심의 대상이면 기간이 늘어납니다."], build: ["규모에 따라 다름", 14] },
+  },
+};
+const PHASE = { design: "설계", permit: "인허가", build: "시공" };
+/** 절차 단계 이름 → 일정 칸(설계 · 인허가 · 시공). 착공신고 · 영업 신고처럼 기간을 주지 않은 단계는 빈칸. */
+function phaseOf(t) {
+  if (/착공|영업/.test(t)) return "";
+  if (/설계|도면/.test(t)) return "design";
+  if (/허가|신고|기재변경/.test(t)) return "permit";
+  if (/시공|공사/.test(t)) return "build";
+  return "";
+}
+let scale = "소규모";
+const plan = () => SCHEDULE[work]?.[work === "신축" ? scale : ""] || null;
+
+// 첫 화면 오른쪽(사진 자리) — 실제 조회 결과 한 건을 예시로 보인다(11-29 동교동 153-8, 엔진이 낸 그대로).
+const SAMPLE = [
+  ["일반음식점 가능 여부", "제2종 근린생활시설 — 제2종일반주거지역에서 허용", "가능", "ok"],
+  ["허가 · 신고", "같은 시설군(근린생활시설군) — 기재변경 신청 없음", "신청 필요 없음", "ok"],
+  ["주차", "추가 확보 없이 용도변경(주차장법 시행령 제6조④)", "추가 설치 없음", "ok"],
+  ["장애인 편의시설", "대상 — 의무 3가지 · 권장 6가지", "설치 대상", "sum"],
+  ["위반건축물", "발급받은 건축물대장의 위반 표시 확인", "건축사 확인", "check"],
+];
+
+// ── 화면 뼈대 — 한 장으로 이어지는 화면(11-29 셋째: 레퍼런스 레이아웃 · 차가운 회색) ─────────
+// 1 첫 화면(제목 + 예시 결과 + 공사 종류 카드) → 2 문의부터 완공까지(선 위 번호 원, 누르면 상세 · 대략 일정)
+// → 3 필요한 이유 → 4 주소 띠 → 결과(사진 + 결론 · 수치, 왼쪽 목차 + 판정 줄) → 물어보기 → 5 상담 띠.
+// 공사 종류를 고르기 전에는 1만 보이고, 고르면 2~4가 아래로 펼쳐진다.
 $("#app").innerHTML = `
 <ol class="stepper" id="stepper">${STEPS.map((s, i) => `<li data-step="${i + 1}"><button type="button" data-goto="${i + 1}" aria-label="${i + 1}단계 ${s}" disabled>
   <span class="st-no">${i + 1}</span><span class="st-name">${s}</span></button></li>`).join("")}</ol>
 
-<section class="panel step" id="step1">
-  <h2>무엇을 하시나요?</h2>
-  <p class="step-lead">공사 종류를 고르면 문의부터 완공까지의 절차와 법규검토가 왜 먼저 필요한지 보여 드리고, 그다음 주소로 법규검토를 합니다.</p>
-  <div class="work-cards">${Object.entries(WORKS).map(([w, d]) => `<button type="button" class="work-card" data-work="${w}">
-    <b>${w}</b><span>${d.desc}</span><small>${d.eg}</small></button>`).join("")}</div>
+<section class="hero step" id="step1">
+  <div class="hero-grid">
+    <div>
+      <p class="kick">Pre-review · ${WHO} 법규검토</p>
+      <h1>이 땅에, 이 건물에<br>무엇을 할 수 있을까요</h1>
+      <p class="hero-lead">주소 하나로 건축법 · 국토계획법 · 시 · 군 조례 원문을 기준으로 먼저 확인합니다. 원문으로 정해지는 것은 결론을 내고, 도면 · 현장으로 정해지는 것은 건축사가 확인합니다.</p>
+      <ul class="hero-points">
+        <li><b>법제처 현행 원문</b><span>판정마다 근거 조문을 그대로</span></li>
+        <li><b>시 · 군 조례까지</b><span>용도지역 · 건폐율 · 용적률 · 주차</span></li>
+        <li><b>건축사 상담</b><span>결과를 그대로 들고 연결</span></li>
+      </ul>
+    </div>
+    <figure class="hero-sample" aria-label="예시 결과">
+      <div class="hs-cap"><b>예시</b><span>실제 조회 결과 · 11-29</span></div>
+      <div class="hs-title">용도변경 — 일반음식점 가능</div>
+      <div class="hs-addr">서울 마포구 동교동 153-8 · 1층 · 85㎡</div>
+      <ul class="hs-rows">${SAMPLE.map(([q, me, r, t]) => `<li><div>${q}<span>${me}</span></div><em class="rt-${t}">${r}</em></li>`).join("")}</ul>
+      <div class="hs-foot">줄마다 산정 과정과 법령 원문이 함께 나옵니다.</div>
+    </figure>
+  </div>
+  <div class="works-head">
+    <p class="kick">Step 01</p>
+    <h2 class="sec-title">무엇을 하시나요?</h2>
+    <p class="sec-lead">공사 종류를 고르면 문의부터 완공까지의 절차와 대략 일정, 법규검토가 먼저 필요한 이유를 차례로 보여 드리고, 그다음 주소로 확인합니다.</p>
+  </div>
+  <div class="work-cards">${Object.entries(WORKS).map(([w, d], i) => `<button type="button" class="work-card" data-work="${w}">
+    <span class="wc-no">0${i + 1}</span><span class="wc-go">→</span><b>${w}</b><span>${d.desc}</span><small>${d.eg}</small></button>`).join("")}</div>
 </section>
 
-<section class="panel step" id="step2" hidden>
-  <div class="step-head"><h2 id="flowTitle"></h2><button type="button" class="link-btn" data-goto="1">공사 종류 바꾸기</button></div>
-  <ol class="journey" id="journey"></ol>
+<section class="sec step" id="step2" hidden>
+  <div class="sec-head"><div><p class="kick">Step 02</p><h2 id="flowTitle"></h2></div><button type="button" class="link-btn" data-goto="1">공사 종류 바꾸기</button></div>
+  <p class="sec-lead">원을 누르면 그 단계에서 누가 무엇을 하는지, 정한 조문과 대략 기간이 아래에 나옵니다.</p>
+  <div class="scale-pick" id="scalePick" data-only="신축" hidden>${Object.entries(SCALES).map(([k, d]) =>
+    `<button type="button" data-scale="${k}"><b>${k}</b><span>${d}</span></button>`).join("")}</div>
+  <div class="tl-wrap" id="tlWrap"><svg class="tl-line" id="tlLine" aria-hidden="true"></svg><div id="journey"></div></div>
+  <div class="tl-detail" id="tlDetail"></div>
+  <div class="sched" id="sched"></div>
   <div class="step-nav"><button type="button" class="btn-sub" data-goto="1">← 공사 종류</button>
     <button type="button" class="go" data-goto="3">다음 — 법규검토가 왜 먼저인가요?</button></div>
 </section>
 
-<section class="panel step" id="step3" hidden>
-  <h2 id="whyTitle"></h2>
-  <p class="step-lead" id="whyLead"></p>
-  <div class="risks" id="risks"></div>
-  <h3 class="sub-h">이 법규검토에서 확인하는 것</h3>
-  <dl class="scope" id="scope"></dl>
-  <p class="scope-note">법령 원문으로 정해지는 것은 결론을 내고, 도면 · 현장으로 정해지는 것은 「건축사 확인」으로 표시합니다. 결과 맨 아래에서 등록 건축사에게 상담을 신청할 수 있습니다.</p>
+<section class="sec step" id="step3" hidden>
+  <div class="why-grid">
+    <div>
+      <p class="kick">Step 03</p>
+      <h2 id="whyTitle"></h2>
+      <p class="sec-lead" id="whyLead"></p>
+      <h3 class="sub-h">이 법규검토에서 확인하는 것</h3>
+      <dl class="scope" id="scope"></dl>
+      <p class="scope-note">법령 원문으로 정해지는 것은 결론을 내고, 도면 · 현장으로 정해지는 것은 「건축사 확인」으로 표시합니다. 결과 맨 아래에서 등록 건축사에게 상담을 신청할 수 있습니다.</p>
+    </div>
+    <ol class="risks" id="risks"></ol>
+  </div>
   <div class="step-nav"><button type="button" class="btn-sub" data-goto="2">← 진행 절차</button>
     <button type="button" class="go" data-goto="4">법규검토 시작</button></div>
 </section>
 
-<section class="panel step" id="step4" hidden>
-  <div class="step-head"><h2 id="checkTitle"></h2><button type="button" class="link-btn" data-goto="1">공사 종류 바꾸기</button></div>
+<section class="sec step" id="step4" hidden>
+  <div class="sec-head"><div><p class="kick">Step 04</p><h2 id="checkTitle"></h2></div><button type="button" class="link-btn" data-goto="1">공사 종류 바꾸기</button></div>
+  <p class="sec-lead">주소를 넣고 확인하기를 누르세요. 지번 · 도로명 모두 됩니다.</p>
   <p class="plan-note" id="planNote"></p>
-  <div id="formBody">
-    <label class="field"><span>주소</span>
-      <input id="address" placeholder="지번 또는 도로명 주소" autocomplete="street-address"></label>
-    <div class="row2" data-only="용도변경" hidden>
-      <label class="field"><span>층</span><input id="floor" placeholder="예: 2, 지하1"></label>
-      <label class="field"><span>동 (건물이 여러 동일 때만)</span><input id="dong" placeholder="모르면 비워 두세요"></label>
+  <div class="check-band" id="formBody">
+    <div class="cb-main">
+      <label class="field"><span>주소</span><input id="address" placeholder="예: 서울특별시 마포구 동교동 153-8" autocomplete="street-address"></label>
+      <button type="button" class="go" id="go">확인하기</button>
     </div>
-    <p class="hint" data-only="용도변경" hidden>층만 적으면 됩니다 — 호수는 적지 않아도 됩니다. 같은 층을 나눠 쓰면 아래 면적에 내 칸 면적만 적으세요.</p>
-    <label class="field"><span id="useLabel">지을 용도</span>
-      <input id="use" placeholder="예: 휴게음식점, 사무소, 학원" autocomplete="off">
-      <span class="hint">업종을 치면 건축법 시행령 별표 1(현행 원문)에서 그 낱말이 나오는 목을 보여 줍니다</span>
-    </label>
-    <label class="field"><span id="areaLabel">연면적 (㎡)</span>
-      <input id="area" inputmode="decimal" placeholder="예: 330"></label>
-    <div class="row3 row3-long" data-only="신축 증축" hidden>
-      <label class="field"><span>지상 층수 (공사 뒤)</span><input id="floors" inputmode="numeric" placeholder="예: 4"></label>
-      <label class="field"><span>지하 층수 (없으면 0, 모르면 비움)</span><input id="floorsBelow" inputmode="numeric" placeholder="예: 1"></label>
-      <label class="field"><span>건축면적 (㎡, 모르면 비움)</span><input id="buildingArea" inputmode="decimal" placeholder="1층 바닥 면적 — 예: 120"></label>
+    <div class="cb-more">
+      <div class="cb-use"><label class="field"><span id="useLabel">지을 용도</span>
+        <input id="use" placeholder="예: 휴게음식점, 사무소, 학원" autocomplete="off">
+        <span class="hint">업종을 치면 건축법 시행령 별표 1(현행 원문)에서 그 낱말이 나오는 목을 보여 줍니다</span>
+      </label></div>
+      <label class="field"><span id="areaLabel">연면적 (㎡)</span><input id="area" inputmode="decimal" placeholder="예: 330"></label>
+      <label class="field" data-only="용도변경" hidden><span>층</span><input id="floor" placeholder="예: 2, 지하1"></label>
+      <label class="field" data-only="용도변경" hidden><span>동 (여러 동일 때만)</span><input id="dong" placeholder="모르면 비워 두세요"></label>
+      <label class="field" data-only="신축 증축" hidden><span>지상 층수 (공사 뒤)</span><input id="floors" inputmode="numeric" placeholder="예: 4"></label>
+      <label class="field" data-only="신축 증축" hidden><span>지하 층수 (없으면 0)</span><input id="floorsBelow" inputmode="numeric" placeholder="모르면 비움"></label>
+      <label class="field" data-only="신축 증축" hidden><span>건축면적 (㎡)</span><input id="buildingArea" inputmode="decimal" placeholder="1층 바닥 — 모르면 비움"></label>
     </div>
+    <p class="hint" data-only="용도변경" hidden>층만 적으면 됩니다 — 호수는 적지 않아도 됩니다. 같은 층을 나눠 쓰면 면적에 내 칸 면적만 적으세요.</p>
     <p class="hint" data-only="신축 증축" hidden>층수 · 건축면적은 건축허가 · 신고 구분과 건폐율에 씁니다. 모르면 비워 두세요.</p>
-    <button type="button" class="go" id="go">확인하기</button>
     <p class="save-note">넣은 주소와 확인 결과는 문의에 답하기 위해 저장됩니다.</p>
     <p class="msg" id="msg" hidden></p>
   </div>
 </section>
 
 <section id="result" hidden>
-  <section class="panel site" id="site"></section>
-  <p class="guide">원문에서 정해지는 것은 결론을 내고, 도면 · 현장으로 정해지는 것은 「건축사 확인」으로 표시합니다.</p>
+  <div class="res-hero">
+    <figure class="res-photo" id="resPhoto"><div class="ph-empty">건물 사진</div></figure>
+    <div class="res-head">
+      <p class="kick" id="resKick">확인 결과</p>
+      <h2 class="res-title" id="resTitle"></h2>
+      <div class="res-counts" id="resCounts"></div>
+      <dl class="res-facts" id="site"></dl>
+    </div>
+  </div>
   <div class="use-warn-banner" id="useWarn" hidden></div>
-  <div class="cards" id="cards"></div>
+  <div class="res-body">
+    <nav class="res-toc" id="resToc" aria-label="결과 목차"></nav>
+    <div>
+      <p class="guide" id="resGuide">원문에서 정해지는 것은 결론을 내고, 도면 · 현장으로 정해지는 것은 「건축사 확인」으로 표시합니다. 줄을 누르면 산정 과정과 원문이 펼쳐집니다.</p>
+      <div class="cards" id="cards"></div>
+      <section class="res-floors" id="siteFloors" hidden></section>
+    </div>
+  </div>
 </section>
 
 <section class="panel ask" id="ask" hidden>
@@ -180,10 +267,14 @@ $("#app").innerHTML = `
   <div class="ask-list" id="askList"></div>
 </section>
 
-<section class="panel consult" id="consult" hidden>
-  <h2>건축사에게 상담 받기</h2>
-  <p class="step-lead" id="consultLead">위 확인 결과를 가지고 등록 건축사와 상담할 수 있습니다. 건축사를 고르고 신청하면 확인 결과가 함께 전달됩니다.</p>
-  <div class="arch-list" id="archList" role="radiogroup" aria-label="등록 건축사"></div>
+<section class="consult-band" id="consult" hidden>
+  <div class="consult-side">
+    <p class="kick">Step 05</p>
+    <h2>건축사에게<br>상담 받기</h2>
+    <p class="step-lead" id="consultLead">위 확인 결과를 가지고 등록 건축사와 상담할 수 있습니다. 건축사를 고르고 신청하면 확인 결과가 함께 전달됩니다.</p>
+    <div class="arch-list" id="archList" role="radiogroup" aria-label="등록 건축사"></div>
+  </div>
+  <div class="consult-main">
   <form class="consult-form" id="consultForm" hidden>
     <div class="cf-to" id="cfTo"></div>
     <div class="row2 row2-even">
@@ -204,43 +295,56 @@ $("#app").innerHTML = `
     <p class="msg" id="cfMsg" hidden></p>
   </form>
   <div class="consult-done" id="consultDone" hidden></div>
+  </div>
 </section>`;
 
-// ── 단계 이동 ────────────────────────────────────────────────
-let current = 1;                                     // 지금 단계
-let reached = 1;                                     // 지금까지 간 가장 먼 단계(스텝 표시에서 그 단계까지 눌러 돌아갈 수 있다)
+
+// ── 단계 이동 — 한 장으로 이어지는 화면이라 단계 버튼은 그 구획으로 내려간다 ──────────────
+let current = 1;                                     // 지금 보고 있는 단계(화면 위치로 바뀐다)
 let viewingLog = false;                              // 관리자 기록 보기(?log=) — 상담 신청을 받지 않는다
 const consultOpen = () => $("#consult").dataset.open === "1";
 
 function paintStepper() {
   document.querySelectorAll("#stepper li").forEach((li) => {
     const k = +li.dataset.step;
-    li.classList.toggle("current", current === 5 ? k === 5 : k === current);
+    li.classList.toggle("current", k === current);
     li.classList.toggle("done", k < current || (k === 4 && !!lastResult));
-    li.classList.toggle("ready", k === 5 && current === 4 && consultOpen());
-    li.querySelector("button").disabled = k === 5 ? !(consultOpen() && work) : k > reached;
+    li.classList.toggle("ready", k === 5 && current !== 5 && consultOpen());
+    li.querySelector("button").disabled = k === 1 ? false : k === 5 ? !consultOpen() : !work;
   });
 }
+function showSections() {
+  for (let i = 2; i <= 4; i++) $(`#step${i}`).hidden = !work;
+  $("#result").hidden = !lastResult;
+  $("#ask").hidden = !(lastResult && $("#ask").dataset.ready);
+  $("#consult").hidden = !consultOpen();
+  if (work) renderTimeline();                        // 숨어 있던 구획이 보일 때 실제 폭으로 다시 그린다
+}
 function goStep(n, { scroll = true } = {}) {
-  if (n > 1 && !work) n = 1;
+  if (n > 1 && n < 5 && !work) n = 1;
   current = n;
-  reached = Math.max(reached, Math.min(n, 4));
-  // 1~3은 한 화면씩, 4부터는 입력 아래로 결과 · 질의 · 상담이 이어진다(법규검토가 끝나면 맨 아래 상담 — 사용자 지시).
-  const below = n >= 4;
-  for (let i = 1; i <= 4; i++) $(`#step${i}`).hidden = below ? i !== 4 : i !== n;
-  $("#result").hidden = !(below && lastResult);
-  $("#ask").hidden = !(below && lastResult && $("#ask").dataset.ready);
-  $("#consult").hidden = !(below && consultOpen());
+  showSections();
   paintStepper();
-  if (n === 5) { $("#consult").scrollIntoView({ behavior: "smooth", block: "start" }); return; }
-  if (scroll) window.scrollTo({ top: 0, behavior: "smooth" });
+  if (!scroll) return;
+  if (n === 1) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+  (n === 5 ? $("#consult") : $(`#step${n}`)).scrollIntoView({ behavior: "smooth", block: "start" });
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-goto]");
   if (!b || b.disabled) return;
   goStep(+b.dataset.goto);
-  if (+b.dataset.goto === 4) $("#address")?.focus({ preventScroll: true });
+  if (+b.dataset.goto === 4) setTimeout(() => $("#address")?.focus({ preventScroll: true }), 500);
 });
+// 화면을 내리면 단계 표시도 따라간다.
+const spy = new IntersectionObserver((entries) => {
+  for (const en of entries) {
+    if (!en.isIntersecting) continue;
+    const id = en.target.id;
+    current = id === "consult" ? 5 : id === "result" || id === "ask" ? 4 : +id.replace("step", "") || current;
+    paintStepper();
+  }
+}, { rootMargin: "-40% 0px -55% 0px" });
+["#step1", "#step2", "#step3", "#step4", "#result", "#consult"].forEach((s) => spy.observe($(s)));
 
 function setWork(w) {
   if (work && w !== work) clearResult();             // 다른 공사의 결과는 지운다(그 공사 기준으로 낸 결과라서)
@@ -250,16 +354,63 @@ function setWork(w) {
   $("#useLabel").textContent = LABELS[w].use;
   $("#areaLabel").textContent = LABELS[w].area;
   $("#flowTitle").textContent = `${w} — 문의부터 완공까지`;
-  $("#journey").innerHTML = JOURNEY[w].map((s) => `<li class="${s.here ? "here" : ""}"><div class="jy-box">
-      <div class="jy-head"><b>${s.t}</b>${s.here ? `<span class="jy-here">지금 여기</span>` : ""}<span class="jy-who">${s.who}</span></div>
-      <p>${s.d}</p>${s.law ? `<small>${s.law}</small>` : ""}</div></li>`).join("");
+  tlPick = JOURNEY[w].findIndex((s) => s.here);
+  renderTimeline();
   $("#whyTitle").textContent = `${w} 전에 법규검토가 먼저 필요한 이유`;
   $("#whyLead").textContent = WHY[w].lead;
-  $("#risks").innerHTML = WHY[w].risks.map(([t, d], i) => `<div class="risk"><span class="risk-no">${i + 1}</span><b>${t}</b><p>${d}</p></div>`).join("");
+  $("#risks").innerHTML = WHY[w].risks.map(([t, d], i) => `<li class="risk"><span class="risk-no">0${i + 1}</span><div><b>${t}</b><p>${d}</p></div></li>`).join("");
   $("#scope").innerHTML = SCOPE[w].map(([g, d]) => `<dt>${g}</dt><dd>${d}</dd>`).join("");
   $("#checkTitle").textContent = `${w} 법규검토`;
 }
 document.querySelectorAll(".work-card").forEach((b) => b.addEventListener("click", () => { setWork(b.dataset.work); goStep(2); }));
+
+// ── 2 타임라인 — 위 줄 왼쪽 → 오른쪽, 오른쪽 끝에서 휘어 아래 줄 오른쪽 → 왼쪽(받은 레퍼런스 ③) ──
+let tlPick = 1;
+function renderTimeline() {
+  const steps = JOURNEY[work] || [];
+  const box = $("#tlWrap");
+  const W = box.clientWidth || 1100, n = steps.length, top = Math.ceil(n / 2), bottom = n - top;
+  const y1 = 46, y2 = 200, r = (y2 - y1) / 2, left = 80, gap = 70, right = W - 40 - r - gap;
+  const xTop = (i) => left + (right - left) * (top === 1 ? 0 : i / (top - 1));
+  const sp = (right - left) / Math.max(top - 1, 1);
+  const xBot = (j) => right - sp * (j + 0.5);
+  const pos = steps.map((_, i) => (i < top ? [xTop(i), y1] : [xBot(i - top), y2]));
+  const endX = bottom ? right - sp * bottom : right;
+  $("#tlLine").innerHTML = `<path d="M ${left - 50} ${y1} L ${right + gap} ${y1} A ${r} ${r} 0 0 1 ${right + gap} ${y2} L ${endX} ${y2}"/>
+    <circle class="tl-start" cx="${left - 50}" cy="${y1}" r="4"/><circle class="tl-start" cx="${endX}" cy="${y2}" r="4"/>`;
+  const p = plan();
+  $("#journey").innerHTML = steps.map((s, i) => {
+    const ph = phaseOf(s.t);
+    return `<button type="button" class="tl-node${i === tlPick ? " on" : ""}" data-i="${i}" style="left:${pos[i][0]}px;top:${pos[i][1]}px">
+      <i>${String(i + 1).padStart(2, "0")}</i><b>${s.t}</b>${s.here ? `<span class="tl-here">지금 여기</span>` : ""}
+      <small>${ph && p?.[ph] ? p[ph][0] : s.here ? "이 화면에서 바로" : ""}</small></button>`;
+  }).join("");
+  $("#journey").querySelectorAll(".tl-node").forEach((b) => b.addEventListener("click", () => { tlPick = +b.dataset.i; renderTimeline(); }));
+  document.querySelectorAll("#scalePick button").forEach((b) => b.classList.toggle("on", b.dataset.scale === scale));
+  renderStepDetail();
+  renderSchedule();
+}
+function renderStepDetail() {
+  const s = (JOURNEY[work] || [])[tlPick];
+  if (!s) { $("#tlDetail").innerHTML = ""; return; }
+  const ph = phaseOf(s.t), p = plan()?.[ph];
+  $("#tlDetail").innerHTML = `<div class="tld-no">${String(tlPick + 1).padStart(2, "0")}</div>
+    <div class="tld-body"><h3>${s.t}</h3><p class="tld-who">${s.who}</p><p>${s.d}</p>${s.law ? `<p class="tld-law">정한 조문 — ${s.law}</p>` : ""}</div>
+    <div class="tld-time"><span>대략 기간</span><b>${p ? p[0] : s.here ? "주소 확인 30초 안팎" : "—"}</b>
+      <small>${p ? (p[2] ? p[2] + " " : "") + "정확한 일정은 건축사와 따져 봐야 합니다." : s.here ? "처음 조회는 법령 원문을 받느라 20초쯤 걸립니다." : "이 단계는 기간을 따로 잡지 않았습니다."}</small></div>`;
+}
+function renderSchedule() {
+  const p = plan();
+  if (!p) { $("#sched").innerHTML = ""; return; }
+  const total = ["design", "permit", "build"].reduce((a, k) => a + p[k][1], 0);
+  $("#sched").innerHTML = `<div class="sched-head"><b>대략 일정${work === "신축" ? ` — 신축 ${scale}` : ` — ${work}`}</b><span>막대 길이는 기간의 대략적인 비율</span></div>
+    <div class="sched-bar">${["design", "permit", "build"].map((k) =>
+      `<div class="s-${k}" style="flex:${p[k][1] / total}"><b>${PHASE[k]}</b>${p[k][0]}</div>`).join("")}</div>
+    <p class="sched-note">대략적인 기간입니다. 도면 유무 · 심의 · 관계 기관 협의 · 공사 범위에 따라 달라지므로 정확한 일정은 건축사와 따져 봐야 합니다.</p>`;
+}
+document.querySelectorAll("#scalePick button").forEach((b) => b.addEventListener("click", () => { scale = b.dataset.scale; renderTimeline(); }));
+let tlResize = 0;
+window.addEventListener("resize", () => { clearTimeout(tlResize); tlResize = setTimeout(() => { if (work) renderTimeline(); }, 150); });
 
 function clearResult() {
   lastResult = null;
@@ -270,7 +421,6 @@ function clearResult() {
   $("#askList").innerHTML = "";
   $("#consult").dataset.open = "";
   $("#consult").hidden = true;
-  reached = Math.min(reached, 4);
 }
 
 // ── 요금 안내(개인 무료 2곳 · 중개사 월 구독) ─────────────────────
@@ -374,12 +524,24 @@ function renderSite(d) {
         <td>${i === 0 ? cardEsc(x.dong || "") + (x.height > 0 ? `<br><small>높이 ${fmt(x.height)}m</small>` : "") : ""}</td>
         <td>${cardEsc(f.label)}</td><td>${cardEsc(f.use)}</td><td class="num">${fmt(f.area)}</td></tr>`).join("")).join("")
   }</tbody></table></div>${work === "용도변경" && unit.length ? `<p class="site-note">색칠한 층이 이번에 용도를 바꾸는 층입니다.</p>` : ""}` : "";
-  $("#site").innerHTML = `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>${table}`;
+  $("#site").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  $("#siteFloors").innerHTML = table ? `<h3>층별 현황 <small class="empty">건축물대장</small></h3>${table}` : "";
+  $("#siteFloors").hidden = !table;
+  renderPhoto(s);
+}
+
+/** 결과 사진 칸 — 그 자리 항공사진(브이월드). 로드뷰(카카오맵)는 키가 생기면 이 자리에 띄운다. 사진을 못 받으면 빈칸 안내. */
+function renderPhoto(s) {
+  const box = $("#resPhoto");
+  if (!(s.x && s.y)) { box.innerHTML = `<div class="ph-empty">이 주소의 위치를 받지 못해 사진이 없습니다.</div>`; return; }
+  box.innerHTML = `<img alt="${cardEsc(s.address)} 항공사진" src="/api/public/aerial?x=${s.x}&y=${s.y}">
+    <span class="pin" title="필지 위치"></span><figcaption>항공사진 · 브이월드 — 빨간 점이 이 필지</figcaption>`;
+  box.querySelector("img").addEventListener("error", () => { box.innerHTML = `<div class="ph-empty">사진을 받지 못했습니다.</div>`; });
 }
 
 /** 층이 많으면 표가 안에서 스크롤된다 — 색칠한 층이 가운데 보이게 내려 둔다(태평로1가 31 신관 1층은 30줄 중 22번째). 결과가 보인 뒤에 부른다. */
 function scrollFloorTable() {
-  const hl = $("#site .site-floors tr.hl");
+  const hl = $("#siteFloors .site-floors tr.hl");
   if (!hl) return;
   const box = hl.closest(".site-floors");
   box.scrollTop += hl.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - hl.offsetHeight) / 2;
@@ -440,12 +602,39 @@ function showResult(d) {
   $("#useWarn").hidden = !(c && c.switched);
   if (c && c.switched) $("#useWarn").innerHTML = `⚠ 용도가 바뀌었습니다 → <b>${cardEsc(c.result.label)}</b><br>${cardEsc(c.message)}`;
   renderChecklist($("#cards"), d.cards, d.work);
+  decorateResult(d);
   $("#result").hidden = false;
   scrollFloorTable();
   $("#result").scrollIntoView({ behavior: "smooth", block: "start" });
   askReady(d);
   if (!viewingLog) openConsult();
   paintStepper();
+}
+
+/** 결과 머리(결론 한 줄 · 색 글자 건수)와 왼쪽 목차 — 체크리스트가 그린 머리 띠 · 범례를 옮겨 쓴다(내용은 엔진이 낸 그대로). */
+function decorateResult(d) {
+  const head = $("#cards .cl-head");
+  const tone = head ? (head.className.match(/cl-(ok|no|check)/) || [])[1] || "" : "";
+  $("#resTitle").textContent = head?.querySelector("b")?.textContent || "";
+  $("#resTitle").className = "res-title" + (tone ? " t-" + tone : "");
+  $("#resCounts").innerHTML = [...document.querySelectorAll("#cards .rt-legend .rt")].map((x) => x.outerHTML).join("");
+  const i = lastResult?.input || {};
+  $("#resKick").textContent = ["확인 결과", d.work || work, i.floor && `${i.floor}층`, i.use, i.area && `${i.area}㎡`].filter(Boolean).join(" · ");
+  const toc = [];
+  const groupLinks = (rows, sub) => rows.forEach((tr) => {
+    tr.id = "grp-" + toc.length;
+    let n = 0; for (let r = tr.nextElementSibling; r && !r.classList.contains("cl-group"); r = r.nextElementSibling) if (r.classList.contains("cl-row")) n++;
+    toc.push(`<a href="#${tr.id}"${sub ? ` class="toc-sub"` : ""}>${cardEsc(tr.innerText.trim())}<small>${n}</small></a>`);
+  });
+  groupLinks(document.querySelectorAll("#cards > .cl-scroll tr.cl-group"), false);
+  const lower = $("#cards .cl-lower");
+  if (lower) {
+    lower.id = "grp-lower";
+    toc.push(`<a href="#grp-lower">건축사 세부 확인</a>`);
+    groupLinks(lower.querySelectorAll("tr.cl-group"), true);
+  }
+  if (!$("#siteFloors").hidden) toc.push(`<a href="#siteFloors">층별 현황</a>`);
+  $("#resToc").innerHTML = toc.length ? `<div class="toc-h">목차</div>${toc.join("")}` : "";
 }
 
 // ── 건축주 질의(6단계 6-E) — 주소 하나에 5회. 근거는 위 확인 결과에 실린 원문뿐(서버가 인용을 대조한다) ──
@@ -515,7 +704,7 @@ function consultContext() {
 async function openConsult() {
   const box = $("#consult");
   box.dataset.open = "1";
-  box.hidden = current < 4;
+  box.hidden = false;
   // 새로 확인했으면 상담 칸도 그 결과로 다시 — 끝난 신청 안내는 접고, 상담 내용은 새 주소로 채운다.
   $("#consultDone").hidden = true;
   $("#consultForm").hidden = !chosen;
@@ -713,7 +902,6 @@ async function showLog(id) {
   const i = rec.input || {};
   viewingLog = true;
   setWork(LABELS[i.work] ? i.work : "용도변경");   // 예전 중개사 기록은 공사 칸이 비어 있다(그때는 용도변경만)
-  reached = 4;
   goStep(4, { scroll: false });
   for (const k of ["address", "dong", "floor", "ho", "use", "area", "floors", "floorsBelow", "buildingArea", "violation"]) {
     const el = document.getElementById(k);

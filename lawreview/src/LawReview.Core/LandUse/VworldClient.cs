@@ -111,7 +111,8 @@ public sealed class VworldClient
         if (!resp.TryGetProperty("refined", out var refined)) return null;
         var pnu = refined.TryGetProperty("structure", out var structure) ? GetString(structure, "level4LC") : null;
         if (pnu is null || pnu.Length != 19) return null;
-        return new PnuResult(pnu, GetString(refined, "text") ?? "");
+        var point = ParsePoint(root);   // 같은 응답의 좌표(경위도) — 결과 화면의 항공사진 자리에 쓴다(11-29)
+        return new PnuResult(pnu, GetString(refined, "text") ?? "") { X = point?.X, Y = point?.Y };
     }
 
     /// <summary>PNU → 용도지역·지구·구역 이름 목록 (해당 필지에 "포함"된 것만, cnflcAt=1).</summary>
@@ -195,7 +196,7 @@ public sealed class VworldClient
             register?.LegalDongName is { Length: > 0 } dong ? dong : pnu.RefinedAddress);
 
         return new LandUseIndex(pnu.Pnu, pnu.RefinedAddress, zones,
-            register?.Area, register?.Category ?? "", province, city, pnu.FromRoadAddress);
+            register?.Area, register?.Category ?? "", province, city, pnu.FromRoadAddress, pnu.X, pnu.Y);
     }
 
     /// <summary>
@@ -220,6 +221,23 @@ public sealed class VworldClient
         return (province, parts[1]);
     }
 
+    /// <summary>
+    /// 그 자리의 항공사진(브이월드 이미지 API, 배경 = 영상) — 결과 화면 사진 칸(11-29 사용자: "그 주소의 건물 사진").
+    /// 로드뷰(카카오맵)는 키가 생기면 화면에서 띄운다 — 그 전과 로드뷰가 없는 골목은 이 항공사진을 쓴다. 이미지가 아니면 null.
+    /// </summary>
+    public async Task<(byte[] Bytes, string ContentType)?> GetAerialImageAsync(double x, double y, int width = 640, int height = 420,
+        int zoom = 18, CancellationToken ct = default)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var uri = new Uri("https://api.vworld.kr/req/image?service=image&request=getmap&format=jpeg&basemap=PHOTO&crs=epsg:4326" +
+                          $"&key={Uri.EscapeDataString(_key)}&domain={Uri.EscapeDataString(_domain)}" +
+                          $"&center={x.ToString(inv)},{y.ToString(inv)}&zoom={zoom}&size={width},{height}");
+        using var resp = await _http.GetAsync(uri, ct);
+        var type = resp.Content.Headers.ContentType?.MediaType ?? "";
+        if (!resp.IsSuccessStatusCode || !type.StartsWith("image/")) return null;
+        return (await resp.Content.ReadAsByteArrayAsync(ct), type);
+    }
+
     private async Task<string> GetStringAsync(Uri uri, CancellationToken ct)
     {
         using var resp = await _http.GetAsync(uri, ct);
@@ -240,6 +258,9 @@ public sealed class VworldClient
 public sealed record PnuResult(string Pnu, string RefinedAddress)
 {
     public bool FromRoadAddress { get; init; }
+    /// <summary>필지 좌표(경위도, EPSG:4326) — 주소 조회 응답에 같이 온다. 없으면 null.</summary>
+    public double? X { get; init; }
+    public double? Y { get; init; }
 }
 
 /// <summary>토지대장 정보 (그 땅에 딸린 사실).</summary>
@@ -258,4 +279,6 @@ public sealed record LandUseIndex(
     string Province = "",
     string City = "",
     /// <summary>입력이 도로명 주소여서 지번 주소로 바꿔 조회했는지. 화면이 그 사실을 알린다.</summary>
-    bool FromRoadAddress = false);
+    bool FromRoadAddress = false,
+    /// <summary>필지 좌표(경위도) — 결과 화면 항공사진(<see cref="VworldClient.GetAerialImageAsync"/>)에 쓴다.</summary>
+    double? X = null, double? Y = null);
