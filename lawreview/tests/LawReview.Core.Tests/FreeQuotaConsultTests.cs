@@ -1,0 +1,103 @@
+using System.Text.Json;
+using LawReview.Core.Entry;
+using LawReview.Core.History;
+
+namespace LawReview.Core.Tests;
+
+/// <summary>
+/// 11-29 단계 화면: 개인 무료 확인(IP당 주소 2곳) · 등록 건축사 목록 · 상담 신청 기록.
+/// </summary>
+public sealed class FreeQuotaConsultTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), $"lawreview-free-{Guid.NewGuid():N}");
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
+    }
+
+    [Fact]
+    public void 개인_무료는_IP당_주소_2곳_같은_주소는_다시_세지_않는다()
+    {
+        var q = new FreeQuota(Path.Combine(_dir, "quota.json"));
+        const string ip = "203.0.113.7";
+        Assert.True(q.Allows(ip, "서울특별시 마포구 동교동 153-8"));
+        Assert.Equal(1, q.Add(ip, "서울특별시 마포구 동교동 153-8"));
+        Assert.Equal(1, q.Add(ip, "서울특별시마포구 동교동153-8"));     // 띄어쓰기는 보지 않는다 — 같은 주소
+        Assert.Equal(2, q.Add(ip, "서울특별시 마포구 동교동 147-1"));
+        Assert.False(q.Allows(ip, "서울특별시 중구 태평로1가 31"));     // 세 번째 주소는 막힘
+        Assert.True(q.Allows(ip, "서울특별시 마포구 동교동 153-8"));    // 이미 본 주소는 다시 볼 수 있다
+        Assert.True(q.Allows("198.51.100.2", "서울특별시 중구 태평로1가 31"));   // 다른 IP는 따로 센다
+        Assert.Equal(2, new FreeQuota(Path.Combine(_dir, "quota.json")).Used(ip));   // 파일에 남는다
+    }
+
+    [Fact]
+    public void 무료_횟수_파일에는_IP를_그대로_남기지_않는다()
+    {
+        var path = Path.Combine(_dir, "quota.json");
+        new FreeQuota(path).Add("203.0.113.7", "서울특별시 마포구 동교동 153-8");
+        var text = File.ReadAllText(path);
+        Assert.DoesNotContain("203.0.113.7", text);
+        Assert.Contains("Salt", text);
+    }
+
+    [Theory]
+    [InlineData("203.0.113.7", "1.1.1.1, 198.51.100.9", "127.0.0.1", "203.0.113.7")]   // 터널 머리글이 먼저
+    [InlineData("", "1.1.1.1, 198.51.100.9", "127.0.0.1", "198.51.100.9")]            // 앞쪽은 꾸밀 수 있어 마지막 값
+    [InlineData("", "", "127.0.0.1", "127.0.0.1")]
+    public void 요청한_사람의_IP(string cf, string xff, string remote, string expected) =>
+        Assert.Equal(expected, FreeQuota.ClientIp(cf, xff, remote));
+
+    [Fact]
+    public void 등록_건축사_파일이_없거나_깨지면_기본_한_곳()
+    {
+        Assert.Equal(new[] { RegisteredArchitects.Default }, RegisteredArchitects.Load(Path.Combine(_dir, "없음.json")));
+        Directory.CreateDirectory(_dir);
+        var broken = Path.Combine(_dir, "broken.json");
+        File.WriteAllText(broken, "{ 깨진");
+        Assert.Equal("miyouhun", Assert.Single(RegisteredArchitects.Load(broken)).Id);
+    }
+
+    [Fact]
+    public void 등록_건축사_파일이_있으면_그_목록()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "architects.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(new[]
+        {
+            new { id = "a1", name = "가 건축사사무소", region = "서울" },
+            new { id = "", name = "아이디 없음", region = "" },
+        }));
+        var list = RegisteredArchitects.Load(path);
+        Assert.Equal("가 건축사사무소", Assert.Single(list).Name);
+    }
+
+    [Fact]
+    public void 상담_신청은_상담신청_폴더에_JSON과_목록_CSV()
+    {
+        var nas = Path.Combine(_dir, "nas");
+        var log = new QueryLog(nas, Path.Combine(_dir, "pending"), background: false);
+        var at = new DateTime(2026, 11, 29, 12, 0, 0);
+        var c = new ConsultRequest(QueryLog.NewId(at, "consult"), at, "agent", "miyouhun", "미유헌종합건축사사무소",
+            "홍길동", "010-0000-0000", "평일 오후", "상담 내용", "서울특별시 마포구 동교동 153-8", "신축", "사무소", "330",
+            "사무소 가능 — 가능·없음 2");
+        Assert.True(log.WriteNow(Consultations.Writes(c)));
+        var month = Path.Combine(nas, Consultations.Folder, "2026-11");
+        var json = Assert.Single(Directory.GetFiles(month, "*.json"));
+        Assert.Contains("미유헌종합건축사사무소", Path.GetFileName(json));
+        Assert.Contains("\"who\": \"중개사\"", File.ReadAllText(json));
+        var rows = QueryLog.ReadCsvLines(Path.Combine(month, "상담목록_2026-11.csv"));
+        Assert.Equal(Consultations.Header, rows[0].Fields);
+        Assert.Equal("010-0000-0000", rows[1].Fields[5]);
+        // 조회 기록(건축주_중개사) 폴더와 섞이지 않는다 — 연락처가 들어 있어서
+        Assert.False(Directory.Exists(Path.Combine(nas, QueryLog.PublicFolder)));
+    }
+
+    [Fact]
+    public void 개인_입구_이름()
+    {
+        var q = new PublicQuery("id", DateTime.Now, "owner", "신축", "", "", "", "", "", "", "", "");
+        Assert.Equal("개인", q.Who);
+        Assert.Equal("중개사", (q with { Entry = "agent" }).Who);
+    }
+}

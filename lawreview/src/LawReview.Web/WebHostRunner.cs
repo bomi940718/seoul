@@ -42,9 +42,11 @@ public static class WebHostRunner
 
         var app = builder.Build();
 
-        // 입구 주소: /(첫 화면 — 세 입구 고르기) · /owner(건축주) · /agent(중개사) · /architect(건축사).
-        // 같은 서버·같은 저장소다. QR은 입구 주소로 바로 보낸다(7단계).
-        app.UseRewriter(new RewriteOptions().AddRewrite(@"^(owner|agent|architect)/?$", "$1.html", skipRemainingRules: true));
+        // 입구 주소: /(첫 화면 — 세 입구 고르기) · /owner 또는 /personal(개인) · /agent(중개사) · /architect(건축사).
+        // 같은 서버·같은 저장소다. 개인·중개사는 따로 배포한다(11-29 사용자) — QR은 입구 주소로 바로 보낸다.
+        app.UseRewriter(new RewriteOptions()
+            .AddRewrite(@"^personal/?$", "owner.html", skipRemainingRules: true)
+            .AddRewrite(@"^(owner|agent|architect)/?$", "$1.html", skipRemainingRules: true));
         if (publicMode)
             app.Use(async (ctx, next) =>
             {
@@ -103,7 +105,7 @@ public static class WebHostRunner
 
     /// <summary>관리자 묶음을 덜어내고 보내는 화면 파일(공개 모드·사용자판).</summary>
     private static readonly HashSet<string> AdminStripped = new(StringComparer.OrdinalIgnoreCase)
-        { "/owner.html", "/agent.html", "/entry.css" };
+        { "/owner.html", "/agent.html", "/entry.css", "/architect.html" };
 
     private static readonly System.Text.RegularExpressions.Regex AdminBlock = new(
         @"[ \t]*<!-- admin:start[\s\S]*?<!-- admin:end -->[ \t]*\r?\n?|/\* admin:start[\s\S]*?/\* admin:end \*/\r?\n?",

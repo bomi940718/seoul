@@ -21,7 +21,7 @@
 <main class="wrap">
   <section class="home-hero">
     <h1>어떤 분이세요?</h1>
-    <p>주소 하나로 건축법령 원문에 따라 확인합니다. 원문만으로 정해지지 않는 칸은 "건축사 확인 필요"로 표시합니다.</p>
+    <p>주소 하나로 건축법령 원문에 따라 확인합니다. 원문만으로 정해지지 않는 칸은 "건축사 확인"으로 표시합니다.</p>
   </section>
 
   <!-- 일시 점검(11-28) — 건축물대장 서버가 응답하지 않은 뒤 몇 분 동안. 건축주·중개사 입구 대신 이 안내가 보인다. -->
@@ -32,17 +32,18 @@
     <button class="go" onclick="location.reload()">다시 확인</button>
   </section>
 
-  <!-- 입구 셋 — 같은 서버·같은 저장소. 각 입구는 주소(/owner · /agent · /architect)가 따로 있어 QR로 바로 보낼 수 있다. -->
+  <!-- 입구 셋 — 같은 서버·같은 저장소. 각 입구는 주소(/owner · /agent · /architect)가 따로 있어 QR로 바로 보낼 수 있다.
+       개인 · 중개사는 하는 일이 같다(11-29 사용자 지시 — 신축 · 증축 · 용도변경 모두, 요금만 다름). 공개할 때는 둘을 따로 배포한다. -->
   <nav class="doors">
     <a class="door" href="/owner" id="doorOwner">
-      <span class="door-for">건축주</span>
-      <h2>내 땅·내 건물</h2>
-      <p>신축 · 증축 · 용도변경 — 지을 수 있는 용도, 건폐율·용적률, 주차</p>
+      <span class="door-for">개인 <span class="plan-badge">무료 2회</span></span>
+      <h2>내 땅 · 내 건물 · 들어갈 자리</h2>
+      <p>신축 · 증축 · 용도변경 — 진행 절차, 법규검토, 건축사 상담 연결</p>
     </a>
     <a class="door" href="/agent" id="doorAgent">
-      <span class="door-for">중개사</span>
-      <h2>이 자리에 이 업종</h2>
-      <p>용도변경 — 용도지역, 절차, 주차, 위반건축물, 정화조</p>
+      <span class="door-for">중개사 <span class="plan-badge">월 구독</span></span>
+      <h2>중개하는 땅 · 건물</h2>
+      <p>신축 · 증축 · 용도변경 — 손님에게 보여 줄 진행 절차와 법규검토, 건축사 상담 연결</p>
     </a>
     <a class="door" href="/architect" id="doorArchitect">
       <span class="door-for">건축사</span>

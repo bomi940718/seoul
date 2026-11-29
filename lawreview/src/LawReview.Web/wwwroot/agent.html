@@ -8,54 +8,25 @@
 </head>
 <body data-entry="agent">
 
+<!-- 개인(/owner)과 중개사(/agent)는 같은 화면이다(11-29 사용자 지시 — 하는 일은 같고 전면 탭만 다름). 본문은 entry.js가 그린다.
+     두 파일은 따로 배포한다 — 다른 점은 data-entry · 제목 · 요금 표시뿐이니 한쪽을 고치면 다른 쪽도 같이 고칠 것. -->
 <header class="entry-top">
-  <a class="back" href="/">← 처음</a>
   <div class="brand">법규검토</div>
-  <div class="who">중개사 · 용도변경</div>
+  <!-- admin:start — 전면 탭 · 보기 · 조회 기록(관리자판 건축사 서버에서만). 공개 모드·사용자판에서는 서버가 이 묶음을 덜어내고 보낸다 -->
+  <nav class="front-tabs" id="frontTabs" aria-label="입구">
+    <a href="/owner" data-tab="owner">개인</a><a href="/agent" data-tab="agent" class="on">중개사</a><a href="/architect" data-tab="architect">건축사</a>
+  </nav>
+  <!-- admin:end -->
+  <div class="who">중개사 <span class="plan-badge">월 구독</span></div>
   <div class="top-spacer"></div>
-  <!-- admin:start — 관리자 전용(관리자판 · 건축사 서버에서만). 공개 모드·사용자판에서는 서버가 이 묶음을 덜어내고 보낸다 -->
+  <!-- admin:start -->
+  <div class="view-as" id="viewAs" hidden><span>보기</span><button data-view="admin">관리자</button><button data-view="user">사용자</button></div>
   <button class="hist-btn" id="btnHistory" hidden>☰ 조회 기록</button>
   <!-- admin:end -->
 </header>
 
 <main class="wrap">
-  <section class="panel">
-    <h2>이 자리에 이 업종이 들어올 수 있나</h2>
-
-    <!-- 진행 흐름(11-28 사용자 지시) — 공사 종류를 고르면 전체 흐름과 법규검토가 왜 필요한지 먼저 보이고, 그다음 입력 -->
-    <div class="flow" id="flow"></div>
-    <button class="go" id="startCheck">이 주소로 법규검토 시작</button>
-    <div id="formBody" hidden>
-      <label class="field"><span>주소</span>
-        <input id="address" placeholder="지번 또는 도로명 주소" autocomplete="street-address">
-      <span class="hint quota-note">주소 조회는 1인당 2회까지 가능합니다.</span>
-      </label>
-      <div class="row2">
-        <label class="field"><span>층</span><input id="floor" placeholder="예: 2, 지하1"></label>
-        <label class="field"><span>동 (건물이 여러 동일 때만)</span><input id="dong" placeholder="모르면 비워 두세요"></label>
-      </div>
-      <p class="hint">층만 적으면 됩니다 — 호수는 적지 않아도 됩니다.</p>
-      <label class="field"><span>들어올 업종</span>
-        <input id="use" placeholder="예: 일반음식점, 학원, 휴게음식점" autocomplete="off">
-        <span class="hint">업종을 치면 건축법 시행령 별표 1(현행 원문)에서 그 낱말이 나오는 목을 보여 줍니다</span>
-      </label>
-      <label class="field"><span>쓰는 면적 (㎡)</span>
-        <input id="area" inputmode="decimal" placeholder="예: 85">
-        <span class="hint">같은 층을 나눠 쓰면 내가 쓸 칸의 면적만 적으세요</span>
-      </label>
-      <button class="go" id="go">확인하기</button>
-      <p class="save-note">넣은 주소와 확인 결과는 문의에 답하기 위해 저장됩니다.</p>
-      <p class="msg" id="msg" hidden></p>
-    </div>
-  </section>
-
-  <section id="result" hidden>
-    <section class="panel site" id="site"></section>
-    <p class="guide">원문에서 정해지는 것만 O · X로 판정합니다. △는 건축사에게 확인하세요.</p>
-    <div class="use-warn-banner" id="useWarn" hidden></div>
-    <div class="cards" id="cards"></div>
-  </section>
-
+  <div id="app"></div>
   <footer class="contact"><div class="ct-name">미유헌종합건축사사무소</div><div class="ct-lines"><a href="tel:010-8512-0546">전화 010-8512-0546</a> · <a href="mailto:bomi940718@gmail.com">bomi940718@gmail.com</a><br>카카오톡 채널 「미유헌건축」 · <a href="https://www.instagram.com/miyouhun" target="_blank" rel="noopener">인스타그램 @miyouhun</a><br>경기도 안양시 동안구 시민대로161 1026호</div></footer>
 </main>
 

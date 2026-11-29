@@ -33,9 +33,6 @@ a{color:var(--accent)}
 /* ── 입력 ── */
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
 .panel h2{margin:0 0 12px;font-size:16px}
-.works{display:flex;gap:6px;margin-bottom:14px}
-.work{flex:1;border:1px solid var(--line);background:#fff;border-radius:8px;padding:10px 0;font:inherit;cursor:pointer;color:var(--muted)}
-.work.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:700}
 .field{display:block;margin-bottom:12px}
 .field > span{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
 .field input,.field select{width:100%;font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
@@ -182,6 +179,7 @@ table.checklist col.c-r{width:250px}
 table.checklist td.cl-me,table.checklist td.cl-law,table.checklist td.cl-q{overflow:hidden;text-overflow:ellipsis}
 
 /* ── 건축주 질의(6단계 6-E) ── */
+.ask{margin-top:16px}
 .ask h2 small{font-weight:500;color:var(--muted,#6b7280);font-size:13px}
 .ask-note{font-size:12.5px;color:#6b7280;margin:4px 0 8px}
 .ask textarea{width:100%;box-sizing:border-box;font:inherit;font-size:14px;padding:8px 10px;border:1px solid #d6dbe3;border-radius:8px;resize:vertical}
@@ -272,19 +270,6 @@ td.cl-lawname{font-size:12px;color:var(--muted)}
 .site-floors tr.hl td{background:#fff4d6;font-weight:700}
 .site-note{font-size:12px;color:#8a6200;margin:6px 2px 0}
 
-/* ── 진행 흐름(11-28) ── */
-.flow{margin:10px 0 12px}
-.flow-title{font-size:15px;margin:4px 0 8px}
-.flow-steps{list-style:none;counter-reset:st;margin:0;padding:0;display:grid;gap:6px}
-.flow-steps li{counter-increment:st;display:grid;grid-template-columns:28px 1fr;column-gap:8px;row-gap:1px;padding:8px 10px;border:1px solid var(--line-soft);border-radius:8px;background:#fbfcfd}
-.flow-steps li::before{content:counter(st);grid-row:span 3;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
-.flow-steps b{font-size:14px}
-.flow-steps span{font-size:13px;color:#374151;line-height:1.5}
-.flow-steps small{font-size:11.5px;color:var(--muted)}
-.flow-why{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--accent-soft);font-size:13.5px;line-height:1.6}
-.flow-why p{margin:4px 0 0}
-#startCheck{margin-top:4px}
-
 /* ── 관리자 / 사용자 보기(11-28, 관리자판 처음 화면) ── */
 .view-as{display:flex;align-items:center;gap:4px;font-size:12.5px;color:var(--muted)}
 .view-as span{margin-right:4px}
@@ -292,3 +277,134 @@ td.cl-lawname{font-size:12px;color:var(--muted)}
 .view-as button:first-of-type{border-radius:6px 0 0 6px}
 .view-as button:last-of-type{border-radius:0 6px 6px 0;border-left:0}
 .view-as button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* ══ 단계 화면(11-29 사용자 지시) — 1 공사 종류 → 2 진행 절차 → 3 필요한 이유 → 4 법규검토 → 5 건축사 상담 ══ */
+.plan-badge{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent);vertical-align:1px}
+.who .plan-badge{margin-left:4px}
+.front-tabs ~ .who{display:none}                    /* 관리자 화면은 전면 탭이 입구 이름을 대신한다 */
+
+/* 전면 탭(관리자판) — 개인 · 중개사 · 건축사 */
+.front-tabs{display:flex;gap:2px;background:#eceff3;padding:3px;border-radius:9px}
+.front-tabs a{padding:5px 16px;border-radius:7px;text-decoration:none;color:var(--muted);font-size:13.5px;font-weight:600}
+.front-tabs a:hover{color:var(--ink)}
+.front-tabs a.on{background:var(--panel);color:var(--accent);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.front-tabs a[hidden]{display:none}
+
+/* 스텝 표시 */
+.stepper{list-style:none;margin:4px 0 14px;padding:0;display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.stepper button{width:100%;display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel);border-radius:10px;
+  padding:9px 10px;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;text-align:left}
+.stepper button:disabled{cursor:default;background:#f7f8fa;color:#a3aab5;border-color:var(--line-soft)}
+.stepper .st-no{flex:none;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;
+  background:#e5e8ee;color:#6b7280}
+.stepper .st-name{line-height:1.3}
+.stepper li.done button{color:var(--ink)}
+.stepper li.done .st-no{background:var(--ok-soft);color:var(--ok)}
+.stepper li.current button{border-color:var(--accent);color:var(--accent);font-weight:700;background:var(--accent-soft)}
+.stepper li.current .st-no{background:var(--accent);color:#fff}
+.stepper li.ready button{border-color:var(--accent);color:var(--accent)}
+.stepper li.ready .st-no{background:var(--accent-soft);color:var(--accent)}
+
+.step h2{font-size:18px;margin:0 0 6px;letter-spacing:-.3px}
+.step-head{display:flex;align-items:baseline;gap:10px;justify-content:space-between}
+.step-lead{margin:0 0 14px;color:#374151;font-size:14px}
+.link-btn{border:0;background:none;color:var(--accent);font:inherit;font-size:13px;cursor:pointer;padding:0;white-space:nowrap}
+.link-btn:disabled{display:none}
+.step-nav{display:flex;gap:8px;margin-top:16px}
+.step-nav .go{flex:1}
+.btn-sub{flex:none;font:inherit;font-weight:600;padding:12px 16px;border:1px solid var(--line);border-radius:10px;background:#fff;color:#374151;cursor:pointer}
+.btn-sub:hover{border-color:var(--accent);color:var(--accent)}
+.sub-h{font-size:15px;margin:18px 0 8px}
+
+/* 1 공사 종류 */
+.work-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.work-card{display:flex;flex-direction:column;gap:6px;text-align:left;border:1px solid var(--line);background:#fff;border-radius:12px;padding:18px 16px;
+  font:inherit;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.work-card:hover{border-color:var(--accent);box-shadow:0 2px 10px rgba(28,95,214,.12)}
+.work-card b{font-size:19px;letter-spacing:-.3px}
+.work-card span{font-size:14px;color:#374151;line-height:1.5}
+.work-card small{font-size:12px;color:var(--muted)}
+.work-card.active{border-color:var(--accent);background:var(--accent-soft)}
+.work-card.active b{color:var(--accent)}
+
+/* 2 문의부터 완공까지 — 세로 진행선 */
+.journey{list-style:none;counter-reset:jy;margin:8px 0 0;padding:0}
+.journey li{counter-increment:jy;position:relative;padding:0 0 14px 44px}
+.journey li::before{content:counter(jy);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;background:#fff;border:2px solid var(--accent);
+  color:var(--accent);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;z-index:1}
+.journey li::after{content:"";position:absolute;left:13px;top:28px;bottom:0;width:2px;background:var(--line)}
+.journey li:last-child::after{display:none}
+.journey li:last-child{padding-bottom:0}
+.jy-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-height:28px}
+.jy-head b{font-size:15px}
+.jy-who{font-size:12px;color:var(--muted);margin-left:auto}
+.jy-here{font-size:11.5px;font-weight:700;color:#fff;background:var(--accent);border-radius:999px;padding:1px 8px}
+.journey p{margin:2px 0 0;font-size:13.5px;color:#374151;line-height:1.55}
+.journey small{display:block;margin-top:2px;font-size:11.5px;color:var(--muted)}
+.journey li.here::before{background:var(--accent);color:#fff}
+.journey li.here .jy-box{background:var(--accent-soft);border-radius:8px;padding:2px 10px 8px;margin:-2px 0 0 -10px}
+
+/* 3 필요한 이유 */
+.risks{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.risk{border:1px solid #f3d2cd;background:#fff8f7;border-radius:10px;padding:12px 14px}
+.risk b{display:block;font-size:14.5px;margin:6px 0 4px;color:#8a2a1e}
+.risk p{margin:0;font-size:13px;color:#374151;line-height:1.55}
+.risk-no{display:inline-flex;width:22px;height:22px;border-radius:50%;background:var(--no-soft);color:var(--no);font-weight:700;font-size:12px;align-items:center;justify-content:center}
+.scope{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0;padding:12px 14px;border:1px solid var(--line-soft);border-radius:10px;background:#fbfcfd;font-size:13.5px}
+.scope dt{font-weight:700;color:#334155;white-space:nowrap}
+.scope dd{margin:0;color:#374151}
+.scope-note{font-size:12.5px;color:var(--muted);margin:10px 2px 0}
+
+/* 4 법규검토 — 요금 안내 */
+.plan-note{margin:0 0 12px;padding:8px 12px;border-radius:8px;background:var(--accent-soft);color:#1e3a8a;font-size:13px}
+.plan-note.plan-out{background:var(--no-soft);color:#7f1d1d}
+.plan-admin{color:var(--muted)}
+p.hint{font-size:12px;color:var(--muted);margin:-4px 0 12px}
+
+/* 5 건축사 상담 */
+.consult{border-color:var(--accent);box-shadow:0 2px 12px rgba(28,95,214,.08)}
+.consult h2{font-size:18px}
+.arch-list{display:grid;gap:8px;margin-bottom:12px}
+.arch-card{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:12px 14px;cursor:pointer;background:#fff}
+.arch-card:hover{border-color:var(--accent)}
+.arch-card.on{border-color:var(--accent);background:var(--accent-soft)}
+.arch-card input{margin-top:4px;accent-color:var(--accent)}
+.ac-body{display:flex;flex-direction:column;gap:3px}
+.ac-name b{font-size:15px}
+.ac-region{font-size:12px;color:var(--muted);margin-left:8px}
+.ac-intro{font-size:13px;color:#374151}
+.ac-contact{font-size:12px;color:var(--muted)}
+.consult-form{border-top:1px solid var(--line-soft);padding-top:12px}
+.cf-to{font-size:14px;margin-bottom:10px}
+.consult-form textarea{width:100%;font:inherit;font-size:14px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;resize:vertical}
+.row2-even{grid-template-columns:1fr 1fr}
+.cf-attach{font-size:12.5px;background:#f7f8fa;border:1px solid var(--line-soft);border-radius:8px;padding:8px 10px;margin:-4px 0 12px;display:flex;flex-direction:column;gap:2px}
+.cf-attach b{font-size:12px;color:var(--muted)}
+.cf-agree{display:flex;gap:8px;align-items:center;font-size:13.5px;font-weight:600;margin:4px 0}
+.cf-agree input{width:16px;height:16px;accent-color:var(--accent)}
+.cf-privacy{font-size:12.5px;color:var(--muted);margin:0 0 12px 24px}
+.cf-privacy summary{cursor:pointer;color:var(--accent)}
+.cf-privacy p{margin:6px 0 0;line-height:1.7}
+.consult-done{padding:14px;border-radius:10px;background:var(--ok-soft);border:1px solid #b9dcc6}
+.consult-done p{margin:6px 0 10px;font-size:14px}
+.cd-ok{font-size:16px;color:var(--ok)}
+.cd-warn{font-size:15px;font-weight:700;color:#8a5a00}
+.consult-done:has(.cd-warn){background:#fff4d6;border-color:#f0c35b}
+.cd-direct{display:flex;gap:8px;flex-wrap:wrap}
+.go-sub{display:inline-block;padding:9px 16px;border-radius:9px;border:1px solid var(--accent);color:var(--accent);background:#fff;text-decoration:none;font-weight:700;font-size:14px}
+
+@media (max-width:720px){
+  .entry-top{flex-wrap:wrap}
+  .front-tabs a{padding:5px 10px}
+  .stepper{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+  .stepper button{flex-direction:column;gap:3px;padding:7px 2px;font-size:11px;text-align:center}
+  .stepper .st-name{display:none}
+  .stepper li.current .st-name{display:block}
+  .work-cards,.risks{grid-template-columns:1fr}
+  .work-card{padding:14px}
+  .jy-who{margin-left:0;width:100%}
+  .step-head{flex-wrap:wrap;gap:2px 10px}
+  .scope{grid-template-columns:1fr}
+  .step-nav{flex-direction:column-reverse}
+  .row2-even{grid-template-columns:1fr}
+}

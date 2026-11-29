@@ -12,15 +12,33 @@ using Microsoft.AspNetCore.Http;
 namespace LawReview.Web;
 
 /// <summary>
-/// 공개 입구(중개사 /agent · 건축주 /owner)가 부르는 API.
+/// 공개 입구(개인 /owner · 중개사 /agent)가 부르는 API. 두 입구는 하는 일이 같다(11-29 사용자 지시 — 신축·증축·용도변경 모두, 전면 탭만 다름).
+/// 다른 점은 요금뿐: 개인 = IP당 주소 2곳 무료(<see cref="FreeQuota"/>), 중개사 = 월 구독(로그인·결제는 아직 없음 — 세지 않는다).
 /// 키·설정·파일 API는 여기 없다 — 공개 모드 서버에는 이것과 /api/ping만 열린다(<see cref="ApiEndpoints.Map"/>).
 /// 키는 서버의 설정에만 있고 응답으로 나가지 않는다.
 /// </summary>
 public static class PublicEndpoints
 {
-    public static void Map(WebApplication app)
+    /// <param name="enforceFree">
+    /// 개인 무료 횟수를 막는지 — 공개 모드 서버만 true. 건축사 exe 서버(관리자가 이 PC에서 보는 화면)는 세지도 막지도 않는다
+    /// (우리가 확인하느라 쓰는 조회가 횟수를 먹지 않게).
+    /// </param>
+    public static void Map(WebApplication app, bool enforceFree = false)
     {
-        app.MapPost("/api/public/check", (PublicCheckDto dto) => CheckAsync(dto));
+        _enforceFree = enforceFree;
+        app.MapPost("/api/public/check", (PublicCheckDto dto, HttpContext ctx) => CheckAsync(dto, IpOf(ctx)));
+        // 개인 무료 횟수 — 화면이 열릴 때 남은 횟수를 묻는다.
+        app.MapGet("/api/public/free", (HttpContext ctx) =>
+        {
+            var used = _enforceFree ? FreeQuota.Shared.Used(IpOf(ctx)) : 0;
+            return Results.Ok(new { max = FreeQuota.Max, used, left = Math.Max(0, FreeQuota.Max - used), enforced = _enforceFree });
+        });
+        // 상담(11-29) — 등록 건축사 목록과 상담 신청. 신청은 연락처가 들어 있어 조회 기록과 다른 폴더(상담신청)에 남는다.
+        app.MapGet("/api/public/architects", () => Results.Ok(RegisteredArchitects.Load().Select(a => new
+        {
+            a.Id, a.Name, a.Region, a.Intro, a.Phone, a.Email, a.Kakao, a.Instagram, a.Address,
+        })));
+        app.MapPost("/api/public/consult", (ConsultDto dto) => Consult(dto));
         // 일시 점검 상태 — 처음·건축주·중개사 화면이 열릴 때 묻는다(대장 서버가 응답하지 않은 뒤 몇 분 동안 점검 화면).
         app.MapGet("/api/public/status", () =>
         {
@@ -33,6 +51,36 @@ public static class PublicEndpoints
         app.MapGet("/api/public/ask/quota", (string address) =>
             Results.Ok(new { max = ProjectQuestions.MaxPerAddress, used = QuestionQuota.Shared.Used(address) }));
         app.MapPost("/api/public/ask", (AskDto dto) => AskAsync(dto));
+    }
+
+    private static bool _enforceFree;
+
+    private static string IpOf(HttpContext ctx) => FreeQuota.ClientIp(
+        ctx.Request.Headers["CF-Connecting-IP"].ToString(), ctx.Request.Headers["X-Forwarded-For"].ToString(),
+        ctx.Connection.RemoteIpAddress?.ToString());
+
+    /// <summary>상담 신청을 남긴다. 기록을 남길 곳이 없는 서버(사용자판)는 saved=false — 화면이 바로 연락하는 길(전화·이메일)을 보인다.</summary>
+    private static IResult Consult(ConsultDto dto)
+    {
+        var phone = (dto.Phone ?? "").Trim();
+        if (phone.Count(char.IsDigit) < 9)
+            return Results.Ok(new { ok = false, message = "연락받을 전화번호를 적어 주세요." });
+        if (dto.Agree != true)
+            return Results.Ok(new { ok = false, message = "개인정보 수집 · 이용에 동의해야 신청할 수 있습니다." });
+        var arch = RegisteredArchitects.Load().FirstOrDefault(a => a.Id == dto.ArchitectId);
+        if (arch is null) return Results.Ok(new { ok = false, message = "상담할 건축사를 고르세요." });
+
+        static string Cut(string? s, int max) { s = (s ?? "").Trim(); return s.Length > max ? s[..max] : s; }
+        var at = DateTime.Now;
+        var entry = dto.Entry is "agent" or "owner" ? dto.Entry : "owner";
+        var c = new ConsultRequest(QueryLog.NewId(at, "consult"), at, entry, arch.Id, arch.Name,
+            Cut(dto.Name, 40), Cut(phone, 30), Cut(dto.When, 60), Cut(dto.Message, 1000),
+            Cut(dto.Address, 120), Cut(dto.Work, 10), Cut(dto.Use, 60), Cut(dto.Area, 20), Cut(dto.Summary, 300));
+        var log = QueryLog.Shared;
+        var saved = Edition.IsAdmin || log.Root.Length > 0;   // 사용자판은 기록하지 않는다(QueryLog.Enqueue)
+        try { log.Enqueue(Consultations.Writes(c)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or JsonException) { saved = false; }
+        return Results.Ok(new { ok = true, saved, id = c.Id, architect = arch.Name });
     }
 
     private static async Task<IResult> AskAsync(AskDto dto)
@@ -76,11 +124,12 @@ public static class PublicEndpoints
         try
         {
             var at = DateTime.Now;
-            var q = new PublicQuery(QueryLog.NewId(at, "owner"), at, "owner", "질의", address, address, "", "", "", "", "",
+            var entry = dto.Entry is "agent" ? "agent" : "owner";
+            var q = new PublicQuery(QueryLog.NewId(at, entry), at, entry, "질의", address, address, "", "", "", "", "",
                 $"질의 {used}/{ProjectQuestions.MaxPerAddress}: {(question.Length > 40 ? question[..40] + "…" : question)}{(a.Ok ? "" : " — 답 보류")}");
             var json = JsonSerializer.Serialize(new
             {
-                id = q.Id, at = at.ToString("yyyy-MM-dd HH:mm:ss"), entry = "owner", who = "건축주 질의",
+                id = q.Id, at = at.ToString("yyyy-MM-dd HH:mm:ss"), entry, who = q.Who + " 질의",
                 address, work = dto.Work, question, ok = a.Ok, answer = a.Text, message = a.Message, unverified = a.Unverified,
             }, QueryLog.JsonOptions);
             QueryLog.Shared.Enqueue(PublicQueries.Writes(q, json));
@@ -95,19 +144,27 @@ public static class PublicEndpoints
     /// 조회하고, 주소를 넣은 조회는 결과와 함께 기록한다(11-25 사용자 지시 — 문의 응대·관심 지역 파악).
     /// 실패한 조회(주소를 못 찾음 등)도 남긴다 — 무엇을 찾으려 했는지가 문의 때 필요하다.
     /// </summary>
-    private static async Task<IResult> CheckAsync(PublicCheckDto dto)
+    private static async Task<IResult> CheckAsync(PublicCheckDto dto, string ip)
     {
         var at = DateTime.Now;
-        var (body, refined) = await RunCheckAsync(dto);
+        var (body, refined) = await RunCheckAsync(dto, ip);
         if (!string.IsNullOrWhiteSpace(dto.Address))
             LogQuery(dto, at, body, refined);
         return Results.Ok(body.ToResponse());
     }
 
-    private sealed record CheckBody(bool Ok, string? Message, object? Data, IReadOnlyList<JudgmentCard>? Cards = null, bool Maintenance = false)
+    private sealed record CheckBody(bool Ok, string? Message, object? Data, IReadOnlyList<JudgmentCard>? Cards = null, bool Maintenance = false,
+        bool FreeUsedUp = false)
     {
-        public object ToResponse() => Data ?? (Maintenance ? new { ok = false, maintenance = true, message = Message } : new { ok = false, message = Message });
+        public object ToResponse() => Data ?? (Maintenance ? new { ok = false, maintenance = true, message = Message }
+            : FreeUsedUp ? new { ok = false, freeUsedUp = true, message = Message }
+            : new { ok = false, message = Message });
     }
+
+    /// <summary>개인 무료 확인(IP당 주소 2곳)을 다 씀 — 화면은 입력 대신 건축사 상담 칸을 보인다.</summary>
+    private static CheckBody FreeUsedUp() => new(false,
+        $"무료 확인(주소 {FreeQuota.Max}곳)을 모두 쓰셨습니다. 이미 확인한 주소는 다시 볼 수 있습니다. 다른 주소는 아래에서 건축사에게 상담을 신청해 주세요.",
+        null, FreeUsedUp: true);
 
     /// <summary>외부 서버(건축물대장·토지이용계획)가 응답하지 않음 — 반쪽 결과 대신 점검 화면으로.</summary>
     private static CheckBody Maintenance(string what)
@@ -121,7 +178,7 @@ public static class PublicEndpoints
         try
         {
             var entry = dto.Entry is "agent" or "owner" ? dto.Entry : "unknown";
-            var work = dto.Entry == "agent" ? "용도변경" : (dto.Work ?? "").Trim();
+            var work = (dto.Work ?? "").Trim();
             var q = new PublicQuery(QueryLog.NewId(at, entry), at, entry, work, dto.Address!.Trim(), refined,
                 (dto.Dong ?? "").Trim(), (dto.Floor ?? "").Trim(), (dto.Ho ?? "").Trim(),
                 (dto.Use ?? "").Trim(), dto.Area is > 0 ? dto.Area.Value.ToString("0.##") : "",
@@ -156,14 +213,14 @@ public static class PublicEndpoints
         return string.Join(" · ", parts);
     }
 
-    private static async Task<(CheckBody Body, string Refined)> RunCheckAsync(PublicCheckDto dto)
+    private static async Task<(CheckBody Body, string Refined)> RunCheckAsync(PublicCheckDto dto, string ip = "")
     {
         var s = AppSettings.Load();
         if (s.VworldApiKey.Length == 0 || s.MolegApiKey.Length == 0)
             return (Fail("서버 설정이 아직 끝나지 않았습니다. 건축사에게 문의하세요."), "");
 
-        // 중개사 입구는 용도변경만 한다.
-        var work = EntryCards.ParseWork(dto.Entry == "agent" ? "용도변경" : dto.Work);
+        // 개인·중개사 모두 신축 · 증축 · 용도변경(11-29 사용자 지시 — 예전에는 중개사가 용도변경만).
+        var work = EntryCards.ParseWork(dto.Work);
         if (work is null) return (Fail("공사 종류(신축 · 증축 · 용도변경)를 고르세요."), "");
         if (string.IsNullOrWhiteSpace(dto.Address)) return (Fail("주소를 넣으세요(지번·도로명 모두 됩니다)."), "");
 
@@ -181,6 +238,10 @@ public static class PublicEndpoints
             }
             if (index is null) return (Fail("주소를 찾지 못했습니다. 표기를 확인하세요."), "");
             refined = index.RefinedAddress ?? "";
+            // 개인 무료 횟수(공개 서버만) — 주소를 지번으로 바로잡은 뒤에 센다(도로명·지번으로 같은 땅을 두 번 세지 않게).
+            var free = _enforceFree && dto.Entry != "agent";
+            var freeKey = refined.Length > 0 ? refined : dto.Address.Trim();
+            if (free && !FreeQuota.Shared.Allows(ip, freeKey)) return (FreeUsedUp(), refined);
 
             var use = (dto.Use ?? "").Trim();
             var area = dto.Area is > 0 ? dto.Area : null;
@@ -258,10 +319,12 @@ public static class PublicEndpoints
             var engineRows = await EngineRowsAsync(s, facts, index.RefinedAddress ?? "", index.Province, index.City, dto, checklist);
             var cards = EntryLayout.Arrange(EntryCards.Build(facts), facts, workLine, checklist, engineRows);
             PublicStatus.Clear();
+            var freeUsed = free ? FreeQuota.Shared.Add(ip, freeKey) : 0;
             return (new CheckBody(true, null, new
             {
                 ok = true,
                 work = work.Value.ToString(),
+                free = free ? new { max = FreeQuota.Max, used = freeUsed, left = Math.Max(0, FreeQuota.Max - freeUsed) } : null,
                 site = new
                 {
                     address = index.RefinedAddress,
@@ -345,7 +408,7 @@ public static class PublicEndpoints
 }
 
 /// <summary>
-/// 공개 입구 요청. Entry = agent(중개사) | owner(건축주). 동·층·호는 용도변경에서 대장의 해당 칸을 찾는 데 쓴다.
+/// 공개 입구 요청. Entry = agent(중개사) | owner(개인 — 예전 이름 건축주). 동·층·호는 용도변경에서 대장의 해당 칸을 찾는 데 쓴다.
 /// UseId는 용도 목록에서 고른 목("3-나"). 없으면 Use(낱말)로 원문에서 찾는다.
 /// Violation은 중개사가 대장 발급본을 보고 고른 위반건축물 표시("있음"·"없음", 모르면 비움) — 공개 조회 자료에는 없다.
 /// </summary>
@@ -353,6 +416,12 @@ public sealed record PublicCheckDto(string? Entry, string? Work, string? Address
     string? Use, double? Area, string? UseId = null, int? Floors = null, double? BuildingArea = null, int? FloorsBelow = null,
     string? Violation = null);
 
-/// <summary>건축주 질의(6-E) — 주소와 질문, 그 주소 확인 결과 줄(화면에 보인 그대로).</summary>
-public sealed record AskDto(string? Address, string? Work, string? Question, List<AskCard>? Cards);
+/// <summary>질의(6-E) — 주소와 질문, 그 주소 확인 결과 줄(화면에 보인 그대로). Entry = owner(개인) · agent(중개사).</summary>
+public sealed record AskDto(string? Address, string? Work, string? Question, List<AskCard>? Cards, string? Entry = null);
 public sealed record AskCard(string? Title, string? Result, string? Verdict, string? Calc, string? Basis, string? Excerpt, string? Law);
+
+/// <summary>
+/// 상담 신청(11-29) — 고른 건축사, 연락처, 그 화면의 확인 결과 요약. Agree = 개인정보 수집 · 이용 동의(없으면 받지 않는다).
+/// </summary>
+public sealed record ConsultDto(string? Entry, string? ArchitectId, string? Name, string? Phone, string? When, string? Message,
+    string? Address, string? Work, string? Use, string? Area, string? Summary, bool? Agree);

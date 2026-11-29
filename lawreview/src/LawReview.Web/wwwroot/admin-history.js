@@ -1,11 +1,12 @@
-// 관리자 전용 — 건축주·중개사 화면 오른쪽 「조회 기록」 사이드바(11-25 사용자 지시: "지금은 관리자 시점, 전부 우측 사이드바").
+// 관리자 전용 — 개인·중개사 화면 오른쪽 「조회 기록」 사이드바(11-25 사용자 지시: "지금은 관리자 시점, 전부 우측 사이드바").
 // NAS 조회 기록(/api/history/public)은 건축사 서버에만 있다 — 공개 서버에서는 404라 버튼이 아예 안 뜬다.
 // 공개 배포 때는 이 파일과 owner·agent.html의 버튼·aside, entry.css의 "관리자 전용" 묶음을 덜어낸다(platform-plan.md "배포 때 바꿀 것").
 (() => {
   const $ = (s) => document.querySelector(s);
   const here = document.body.dataset.entry;                 // owner | agent
-  const WHO = { owner: "건축주", agent: "중개사" };
-  const PAGE = { 건축주: "owner", 중개사: "agent" };
+  const WHO = { owner: "개인", agent: "중개사" };
+  const SAME = { owner: ["개인", "건축주"], agent: ["중개사"] };   // 11-29 전 기록 CSV에는 개인이 "건축주"로 남아 있다
+  const PAGE = { 개인: "owner", 건축주: "owner", 중개사: "agent" };
   const st = { src: "this", items: [], root: "", nasOnline: false, pending: 0 };
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const currentId = new URLSearchParams(location.search).get("log");
@@ -28,7 +29,7 @@
     document.querySelectorAll(".hist-tab").forEach((b) => b.classList.toggle("active", b.dataset.src === st.src));
     const q = ($("#histSearch").value || "").trim().toLowerCase();
     const list = st.items
-      .filter((x) => st.src === "all" || x.who === WHO[here])
+      .filter((x) => st.src === "all" || (SAME[here] || []).includes(x.who))
       .filter((x) => !q || [x.address, x.unit, x.use, x.work, x.outcome, x.who].join(" ").toLowerCase().includes(q));
     let html = "", d0 = "";
     for (const x of list) {

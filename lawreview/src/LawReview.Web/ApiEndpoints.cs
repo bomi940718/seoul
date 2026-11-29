@@ -33,8 +33,8 @@ public static class ApiEndpoints
     {
         app.MapGet("/api/ping", () => Results.Ok(new { ok = true, mode = publicMode ? "public" : "architect", edition = Edition.IsAdmin ? "admin" : "user" }));
 
-        // 공개 입구(중개사·건축주) API — 두 모드 모두에 있다.
-        PublicEndpoints.Map(app);
+        // 공개 입구(개인·중개사) API — 두 모드 모두에 있다. 개인 무료 횟수(IP당 주소 2곳)는 공개 모드에서만 막는다.
+        PublicEndpoints.Map(app, publicMode);
         if (publicMode) return;
 
         // ══ 여기부터 건축사 전용 ══════════════════════════════════════════

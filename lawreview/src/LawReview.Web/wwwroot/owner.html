@@ -3,77 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>법규검토 — 건축주</title>
+<title>법규검토 — 개인</title>
 <link rel="stylesheet" href="/entry.css">
 </head>
 <body data-entry="owner">
 
+<!-- 개인(/owner)과 중개사(/agent)는 같은 화면이다(11-29 사용자 지시 — 하는 일은 같고 전면 탭만 다름). 본문은 entry.js가 그린다.
+     두 파일은 따로 배포한다 — 다른 점은 data-entry · 제목 · 요금 표시뿐이니 한쪽을 고치면 다른 쪽도 같이 고칠 것. -->
 <header class="entry-top">
-  <a class="back" href="/">← 처음</a>
   <div class="brand">법규검토</div>
-  <div class="who">건축주</div>
+  <!-- admin:start — 전면 탭 · 보기 · 조회 기록(관리자판 건축사 서버에서만). 공개 모드·사용자판에서는 서버가 이 묶음을 덜어내고 보낸다 -->
+  <nav class="front-tabs" id="frontTabs" aria-label="입구">
+    <a href="/owner" data-tab="owner" class="on">개인</a><a href="/agent" data-tab="agent">중개사</a><a href="/architect" data-tab="architect">건축사</a>
+  </nav>
+  <!-- admin:end -->
+  <div class="who">개인 <span class="plan-badge">무료 2회</span></div>
   <div class="top-spacer"></div>
-  <!-- admin:start — 관리자 전용(관리자판 · 건축사 서버에서만). 공개 모드·사용자판에서는 서버가 이 묶음을 덜어내고 보낸다 -->
+  <!-- admin:start -->
+  <div class="view-as" id="viewAs" hidden><span>보기</span><button data-view="admin">관리자</button><button data-view="user">사용자</button></div>
   <button class="hist-btn" id="btnHistory" hidden>☰ 조회 기록</button>
   <!-- admin:end -->
 </header>
 
 <main class="wrap">
-  <section class="panel">
-    <h2>무엇을 하시나요?</h2>
-    <div class="works" id="works">
-      <button class="work active" data-work="신축">신축</button>
-      <button class="work" data-work="증축">증축</button>
-      <button class="work" data-work="용도변경">용도변경</button>
-    </div>
-
-    <!-- 진행 흐름(11-28 사용자 지시) — 공사 종류를 고르면 전체 흐름과 법규검토가 왜 필요한지 먼저 보이고, 그다음 입력 -->
-    <div class="flow" id="flow"></div>
-    <button class="go" id="startCheck">이 주소로 법규검토 시작</button>
-    <div id="formBody" hidden>
-      <label class="field"><span>주소</span>
-        <input id="address" placeholder="지번 또는 도로명 주소" autocomplete="street-address">
-      <span class="hint quota-note">주소 조회는 1인당 2회까지 가능합니다.</span>
-      </label>
-      <div class="row2" data-only="용도변경" hidden>
-        <label class="field"><span>층</span><input id="floor" placeholder="예: 2, 지하1"></label>
-        <label class="field"><span>동 (건물이 여러 동일 때만)</span><input id="dong" placeholder="모르면 비워 두세요"></label>
-      </div>
-      <p class="hint" data-only="용도변경" hidden>층만 적으면 됩니다 — 호수는 적지 않아도 됩니다. 같은 층을 나눠 쓰면 아래 면적에 내 칸 면적만 적으세요.</p>
-      <label class="field"><span id="useLabel">지을 용도</span>
-        <input id="use" placeholder="예: 휴게음식점, 사무소, 공장" autocomplete="off">
-        <span class="hint">업종을 치면 건축법 시행령 별표 1(현행 원문)에서 그 낱말이 나오는 목을 보여 줍니다</span>
-      </label>
-      <label class="field"><span id="areaLabel">연면적 (㎡)</span>
-        <input id="area" inputmode="decimal" placeholder="예: 330">
-      </label>
-      <div class="row3 row3-long" data-only="신축 증축" hidden>
-        <label class="field"><span>지상 층수 (공사 뒤)</span><input id="floors" inputmode="numeric" placeholder="예: 4"></label>
-        <label class="field"><span>지하 층수 (없으면 0, 모르면 비움)</span><input id="floorsBelow" inputmode="numeric" placeholder="예: 1"></label>
-        <label class="field"><span>건축면적 (㎡, 모르면 비움)</span><input id="buildingArea" inputmode="decimal" placeholder="1층 바닥 면적 — 예: 120"></label>
-      </div>
-      <p class="hint" data-only="신축 증축" hidden>층수·건축면적은 건축허가·신고 구분과 건폐율에 씁니다. 모르면 비워 두세요.</p>
-      <button class="go" id="go">확인하기</button>
-      <p class="save-note">넣은 주소와 확인 결과는 문의에 답하기 위해 저장됩니다.</p>
-      <p class="msg" id="msg" hidden></p>
-    </div>
-  </section>
-
-  <section id="result" hidden>
-    <section class="panel site" id="site"></section>
-    <p class="guide">원문에서 정해지는 것만 O · X로 판정합니다. △는 건축사에게 확인하세요.</p>
-    <div class="use-warn-banner" id="useWarn" hidden></div>
-    <div class="cards" id="cards"></div>
-  </section>
-
-  <section class="panel ask" id="ask">
-    <h2>이 주소로 물어보기 <small id="askLeft"></small></h2>
-    <p class="ask-note">위 확인 결과에 실린 법령 원문으로만 답합니다. 원문으로 정해지지 않는 것은 "건축사 확인 필요"로 답합니다. 주소 하나에 5번까지.</p>
-    <textarea id="askText" rows="3" maxlength="500" placeholder="예) 1층을 카페로 쓰면 주차장을 더 만들어야 하나요?" disabled></textarea>
-    <button class="go" id="askGo" disabled>먼저 위에서 확인하기를 누르세요</button>
-    <div class="ask-list" id="askList"></div>
-  </section>
-
+  <div id="app"></div>
   <footer class="contact"><div class="ct-name">미유헌종합건축사사무소</div><div class="ct-lines"><a href="tel:010-8512-0546">전화 010-8512-0546</a> · <a href="mailto:bomi940718@gmail.com">bomi940718@gmail.com</a><br>카카오톡 채널 「미유헌건축」 · <a href="https://www.instagram.com/miyouhun" target="_blank" rel="noopener">인스타그램 @miyouhun</a><br>경기도 안양시 동안구 시민대로161 1026호</div></footer>
 </main>
 

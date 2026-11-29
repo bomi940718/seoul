@@ -5,8 +5,8 @@ public sealed record PublicQuery(
     string Id, DateTime At, string Entry, string Work, string Address, string Refined,
     string Dong, string Floor, string Ho, string Use, string Area, string Outcome)
 {
-    /// <summary>입구 이름(agent → 중개사, owner → 건축주).</summary>
-    public string Who => Entry == "agent" ? "중개사" : Entry == "owner" ? "건축주" : Entry;
+    /// <summary>입구 이름(agent → 중개사, owner → 개인 — 11-29에 "건축주"에서 바꿈, 그 전 기록 CSV에는 "건축주"로 남아 있다).</summary>
+    public string Who => Entry == "agent" ? "중개사" : Entry == "owner" ? "개인" : Entry;
 }
 
 /// <summary>목록에 보일 한 줄(사이드바 「건축주·중개사」).</summary>
