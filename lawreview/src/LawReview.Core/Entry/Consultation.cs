@@ -4,9 +4,24 @@ using LawReview.Core.History;
 namespace LawReview.Core.Entry;
 
 /// <summary>상담을 받는 등록 건축사 한 곳 — 개인·중개사 화면 맨 아래 「건축사에게 상담 받기」에서 고른다.</summary>
+/// <param name="Kakao">카카오톡 채널 이름(화면에 보이는 글자).</param>
+/// <param name="KakaoUrl">
+/// 카카오톡 채널 주소(<c>https://pf.kakao.com/_…</c> — 채널 QR이 가리키는 주소). 있으면 상담 신청이 그 채널 1:1 대화창으로 이어진다
+/// (11-29 사용자 지시 "상담 신청 알림은 카카오톡 채널로") — 신청한 사람이 대화창에 확인 결과를 붙여 보내면 채널 관리자 앱에 알림이 온다.
+/// </param>
 public sealed record RegisteredArchitect(
     string Id, string Name, string Region = "", string Intro = "",
-    string Phone = "", string Email = "", string Kakao = "", string Instagram = "", string Address = "");
+    string Phone = "", string Email = "", string Kakao = "", string Instagram = "", string Address = "", string KakaoUrl = "")
+{
+    /// <summary>채널 1:1 대화창 주소 — pf.kakao.com 채널 주소만 받는다(다른 주소는 빈칸).</summary>
+    public string KakaoChatUrl => ChatUrlOf(KakaoUrl);
+
+    public static string ChatUrlOf(string? url)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match((url ?? "").Trim(), @"^(?:https?://)?pf.kakao.com/(_[A-Za-z0-9]+)(?:/chat)?/?$");
+        return m.Success ? $"https://pf.kakao.com/{m.Groups[1].Value}/chat" : "";
+    }
+}
 
 /// <summary>
 /// 등록 건축사 목록(11-29 사용자 지시: "법규검토가 끝나면 최하단에 문의하기 → 등록 건축사 선택 → 상담 연결").
@@ -43,7 +58,7 @@ public static class RegisteredArchitects
 public sealed record ConsultRequest(
     string Id, DateTime At, string Entry, string ArchitectId, string ArchitectName,
     string Name, string Phone, string When, string Message,
-    string Address, string Work, string Use, string Area, string Summary);
+    string Address, string Work, string Use, string Area, string Summary, string Via = "");
 
 /// <summary>
 /// 상담 신청 기록 — 조회 기록과 같은 기록기(<see cref="QueryLog"/>, NAS → 끊기면 이 PC 대기 폴더)로
@@ -58,6 +73,9 @@ public static class Consultations
 
     public static string Who(string entry) => entry == "agent" ? "중개사" : entry == "owner" ? "개인" : entry;
 
+    /// <summary>목록 CSV 「입구」 칸 — 카카오톡 채널로 이어진 신청은 표시를 붙인다(목록 칸 수는 그대로 — 지난 달 목록과 맞게).</summary>
+    public static string WhoVia(ConsultRequest c) => Who(c.Entry) + (c.Via == "kakao" ? " · 카카오톡" : "");
+
     public static QueryLog.Write[] Writes(ConsultRequest c)
     {
         var month = c.At.ToString("yyyy-MM");
@@ -68,13 +86,14 @@ public static class Consultations
             architect = new { id = c.ArchitectId, name = c.ArchitectName },
             name = c.Name, phone = c.Phone, when = c.When, message = c.Message,
             address = c.Address, work = c.Work, use = c.Use, area = c.Area, summary = c.Summary,
+            via = c.Via == "kakao" ? "카카오톡 채널" : "신청서",
         }, QueryLog.JsonOptions);
         return new[]
         {
             new QueryLog.Write(Path.Combine(Folder, month, file), json),
             new QueryLog.Write(Path.Combine(Folder, month, $"상담목록_{month}.csv"), CsvHeader: Header, CsvRow: new[]
             {
-                c.Id, c.At.ToString("yyyy-MM-dd HH:mm:ss"), Who(c.Entry), c.ArchitectName, c.Name, c.Phone, c.When,
+                c.Id, c.At.ToString("yyyy-MM-dd HH:mm:ss"), WhoVia(c), c.ArchitectName, c.Name, c.Phone, c.When,
                 c.Address, c.Work, c.Use, c.Area, c.Summary, c.Message, file,
             }),
         };

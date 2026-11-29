@@ -392,6 +392,12 @@ p.hint{font-size:12px;color:var(--muted);margin:-4px 0 12px}
 .consult-done:has(.cd-warn){background:#fff4d6;border-color:#f0c35b}
 .cd-direct{display:flex;gap:8px;flex-wrap:wrap}
 .go-sub{display:inline-block;padding:9px 16px;border-radius:9px;border:1px solid var(--accent);color:var(--accent);background:#fff;text-decoration:none;font-weight:700;font-size:14px}
+button.go-sub{font:inherit;font-weight:700;font-size:14px;cursor:pointer}
+/* 카카오톡 채널로 이어지는 단추 — 카카오 노란색(글자는 짙게) */
+.go.kakao,.go-sub.kakao{background:#fee500;color:#191600;border-color:#fee500}
+.cd-text{margin-top:10px;font-size:13px}
+.cd-text summary{cursor:pointer;color:var(--muted)}
+.cd-text pre{white-space:pre-wrap;word-break:keep-all;margin:6px 0 0;padding:10px;border-radius:8px;background:#fff;border:1px solid var(--line);font:inherit;font-size:13px;user-select:all}
 
 @media (max-width:720px){
   .entry-top{flex-wrap:wrap}

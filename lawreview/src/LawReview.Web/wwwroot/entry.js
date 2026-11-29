@@ -182,23 +182,24 @@ $("#app").innerHTML = `
 
 <section class="panel consult" id="consult" hidden>
   <h2>건축사에게 상담 받기</h2>
-  <p class="step-lead" id="consultLead">위 확인 결과를 가지고 등록 건축사와 상담할 수 있습니다. 건축사를 고르고 연락처를 남기면 확인 결과와 함께 전달됩니다.</p>
+  <p class="step-lead" id="consultLead">위 확인 결과를 가지고 등록 건축사와 상담할 수 있습니다. 건축사를 고르고 신청하면 확인 결과가 함께 전달됩니다.</p>
   <div class="arch-list" id="archList" role="radiogroup" aria-label="등록 건축사"></div>
   <form class="consult-form" id="consultForm" hidden>
     <div class="cf-to" id="cfTo"></div>
     <div class="row2 row2-even">
       <label class="field"><span>이름</span><input id="cfName" autocomplete="name" maxlength="40" placeholder="예: 홍길동"></label>
-      <label class="field"><span>연락처 (필수)</span><input id="cfPhone" inputmode="tel" autocomplete="tel" maxlength="30" placeholder="010-0000-0000"></label>
+      <label class="field"><span id="cfPhoneLabel">연락처 (필수)</span><input id="cfPhone" inputmode="tel" autocomplete="tel" maxlength="30" placeholder="010-0000-0000"></label>
     </div>
     <label class="field"><span>연락받기 편한 시간 (선택)</span><input id="cfWhen" maxlength="60" placeholder="예: 평일 오후"></label>
     <label class="field"><span>상담 내용</span><textarea id="cfText" rows="4" maxlength="1000"></textarea></label>
     <div class="cf-attach" id="cfAttach"></div>
-    <label class="cf-agree"><input type="checkbox" id="cfAgree"> 개인정보 수집 · 이용에 동의합니다 (필수)</label>
+    <label class="cf-agree"><input type="checkbox" id="cfAgree"> 개인정보 수집 · 이용에 동의합니다 <span id="cfAgreeNote">(필수)</span></label>
     <details class="cf-privacy"><summary>무엇을 왜 받나요?</summary>
       <p>받는 것: 이름, 연락처, 연락받기 편한 시간, 상담 내용, 이 화면의 확인 결과(주소 · 공사 · 용도 · 면적 · 결과 요약)<br>
       쓰는 곳: 고른 건축사가 상담 연락을 드리는 데만 씁니다<br>
       보관: 상담을 마치면 지체 없이 지웁니다<br>
-      동의하지 않으셔도 됩니다 — 그때는 위 건축사 연락처로 직접 문의해 주세요.</p></details>
+      <span class="cf-kakao-only">카카오톡 채널로 보내면 그 대화는 카카오톡에도 남습니다(카카오 개인정보 처리방침을 따릅니다).<br></span>
+      동의하지 않으셔도 됩니다 — 그때는 <span class="cf-kakao-only">이름 · 연락처를 비우고 카카오톡 채널로 보내거나 </span>위 건축사 연락처로 직접 문의해 주세요.</p></details>
     <button type="submit" class="go" id="cfGo">상담 신청</button>
     <p class="msg" id="cfMsg" hidden></p>
   </form>
@@ -273,27 +274,28 @@ function clearResult() {
 }
 
 // ── 요금 안내(개인 무료 2곳 · 중개사 월 구독) ─────────────────────
+// 무료 횟수는 한 사람(접속 IP · 이 브라우저)에 주소 2곳. 중개사 월 구독은 계정(로그인)이 생겨야 가릴 수 있어서
+// 그 전까지는 중개사 화면도 같은 횟수로 센다(11-29 둘째 지시 — /agent로 피해 가지 못하게).
 let free = null;                                     // { max, used, left, enforced }
 function renderPlan() {
   const p = $("#planNote");
-  if (entry === "agent") {
-    p.innerHTML = `<b>중개사 월 구독</b> — 신축 · 증축 · 용도변경을 횟수와 상관없이 확인합니다.`;
-    return;
-  }
-  if (!free) { p.textContent = "무료 확인은 한 사람(IP)당 주소 2곳까지입니다."; return; }
+  const max = free?.max || 2;
+  const head = entry === "agent"
+    ? `<b>중개사 월 구독</b>은 계정(로그인)을 열면 시작합니다. 그 전까지는 개인과 같이 <b>무료 확인 주소 ${max}곳</b>까지입니다.`
+    : `무료 확인은 한 사람(접속 IP · 이 브라우저)에 주소 ${max}곳까지입니다.`;
+  if (!free) { p.innerHTML = head; return; }
   if (!free.enforced) {
-    p.innerHTML = `무료 확인은 한 사람(IP)당 주소 ${free.max}곳까지입니다. <span class="plan-admin">이 PC(관리자 서버)에서는 횟수를 세지 않습니다.</span>`;
+    p.innerHTML = `${head} <span class="plan-admin">이 PC(관리자 서버)에서는 횟수를 세지 않습니다.</span>`;
     return;
   }
   p.classList.toggle("plan-out", free.left === 0);
   p.innerHTML = free.left > 0
-    ? `무료 확인은 한 사람(IP)당 주소 ${free.max}곳까지입니다 — <b>남은 무료 확인 ${free.left}곳</b>. 같은 주소는 다시 확인해도 줄지 않습니다.`
-    : `무료 확인(주소 ${free.max}곳)을 모두 쓰셨습니다. 이미 확인한 주소는 다시 볼 수 있습니다. 다른 주소는 아래 건축사 상담으로 문의해 주세요.`;
+    ? `${head} <b>남은 무료 확인 ${free.left}곳</b> · 같은 주소는 다시 확인해도 줄지 않습니다.`
+    : `무료 확인(주소 ${free.max}곳)을 모두 쓰셨습니다. 이미 확인한 주소는 다시 볼 수 있습니다. 다른 주소는 아래 건축사 상담으로 문의해 주세요.`
+      + (entry === "agent" ? " 중개사 월 구독은 계정을 여는 대로 안내드립니다." : "");
   if (free.left === 0) openConsult();
 }
-if (entry !== "agent")
-  fetch("/api/public/free").then((r) => r.json()).then((d) => { free = d; renderPlan(); }).catch(() => renderPlan());
-else renderPlan();
+fetch("/api/public/free").then((r) => r.json()).then((d) => { free = d; renderPlan(); }).catch(() => renderPlan());
 
 // ── 일시 점검(11-28 사용자 지시) — 건축물대장 서버가 응답하지 않으면 대장 없이 판정하지 않고 화면 전체를 점검 안내로 바꾼다.
 //    서버가 몇 분(PublicStatus.Hold) 점검 상태를 기억한다 — 그동안 화면을 새로 열어도 점검 화면. 지난 기록 보기(?log=)는 막지 않는다.
@@ -520,8 +522,8 @@ async function openConsult() {
   delete $("#cfText").dataset.touched;
   paintStepper();
   $("#consultLead").textContent = lastResult
-    ? "위 확인 결과를 가지고 등록 건축사와 상담할 수 있습니다. 건축사를 고르고 연락처를 남기면 확인 결과와 함께 전달됩니다."
-    : "등록 건축사를 고르고 연락처를 남기면 상담 연락을 드립니다.";
+    ? "위 확인 결과를 가지고 등록 건축사와 상담할 수 있습니다. 건축사를 고르고 신청하면 확인 결과가 함께 전달됩니다."
+    : "등록 건축사를 고르고 신청하면 상담 연락을 드립니다.";
   if (!architects) {
     try { architects = await (await fetch("/api/public/architects")).json(); }
     catch { architects = []; }
@@ -530,7 +532,10 @@ async function openConsult() {
   fillConsultText();
 }
 function contactLine(a) {
-  return [a.phone && `전화 ${cardEsc(a.phone)}`, a.kakao && `카카오톡 채널 「${cardEsc(a.kakao)}」`, a.email && cardEsc(a.email)].filter(Boolean).join(" · ");
+  const kakao = a.kakao && (a.kakaoChat
+    ? `<a href="${cardEsc(a.kakaoChat)}" target="_blank" rel="noopener">카카오톡 채널 「${cardEsc(a.kakao)}」</a>`
+    : `카카오톡 채널 「${cardEsc(a.kakao)}」`);
+  return [a.phone && `전화 ${cardEsc(a.phone)}`, kakao, a.email && cardEsc(a.email)].filter(Boolean).join(" · ");
 }
 function renderArchitects() {
   const list = architects || [];
@@ -552,7 +557,17 @@ function chooseArchitect(id) {
   document.querySelectorAll(".arch-card").forEach((c) => c.classList.toggle("on", c.querySelector("input").value === id));
   $("#consultForm").hidden = !chosen;
   $("#consultDone").hidden = true;
-  if (chosen) $("#cfTo").innerHTML = `<b>${cardEsc(chosen.name)}</b>에 상담을 신청합니다`;
+  // 카카오톡 채널 주소가 있는 건축사는 신청이 그 채널 대화창으로 이어진다(11-29 사용자 지시 — 상담 알림은 카카오톡 채널로).
+  // 답을 카카오톡으로 받으니 전화번호는 선택, 이름·연락처를 적을 때만 동의를 받는다.
+  const k = !!chosen?.kakaoChat;
+  $("#cfPhoneLabel").textContent = k ? "연락처 (선택)" : "연락처 (필수)";
+  $("#cfAgreeNote").textContent = k ? "(이름 · 연락처를 적으면 필수)" : "(필수)";
+  document.querySelectorAll(".cf-kakao-only").forEach((el) => { el.hidden = !k; });
+  $("#cfGo").textContent = k ? "카카오톡 채널로 상담 신청" : "상담 신청";
+  $("#cfGo").classList.toggle("kakao", k);
+  if (chosen) $("#cfTo").innerHTML = k
+    ? `<b>${cardEsc(chosen.name)}</b> 카카오톡 채널 「${cardEsc(chosen.kakao)}」 대화창으로 상담을 신청합니다 — 누르면 대화창이 열리고 아래 내용이 복사됩니다`
+    : `<b>${cardEsc(chosen.name)}</b>에 상담을 신청합니다`;
   fillConsultText();
 }
 function fillConsultText() {
@@ -576,27 +591,91 @@ $("#consultForm").addEventListener("submit", async (e) => {
   const say = (t) => { out.textContent = t; out.hidden = !t; };
   say("");
   if (!chosen) { say("상담할 건축사를 고르세요."); return; }
+  const kakao = chosen.kakaoChat || "";
   const phone = $("#cfPhone").value.trim();
-  if (phone.replace(/\D/g, "").length < 9) { say("연락받을 전화번호를 적어 주세요."); $("#cfPhone").focus(); return; }
-  if (!$("#cfAgree").checked) { say("개인정보 수집 · 이용에 동의해야 신청할 수 있습니다."); return; }
+  const name = $("#cfName").value.trim();
+  const digits = phone.replace(/\D/g, "").length;
+  if (!kakao && digits < 9) { say("연락받을 전화번호를 적어 주세요."); $("#cfPhone").focus(); return; }
+  if (phone && digits < 9) { say("전화번호를 다시 확인해 주세요."); $("#cfPhone").focus(); return; }
+  const agree = $("#cfAgree").checked;
+  if (!agree && (!kakao || phone || name)) {
+    say(kakao ? "이름 · 연락처를 남기려면 개인정보 수집 · 이용에 동의해 주세요(비우고 보내셔도 됩니다)." : "개인정보 수집 · 이용에 동의해야 신청할 수 있습니다.");
+    return;
+  }
   const c = consultContext();
+  // 카카오톡: 대화창은 누른 그 자리에서 열어야 막히지 않는다(기다린 뒤 열면 팝업 차단) — 내용을 복사하고 연 다음 기록을 남긴다.
+  const text = kakao ? consultMessage(name, phone) : "";
+  const copied = kakao ? copyText(text) : Promise.resolve(false);
+  if (kakao) window.open(kakao, "_blank", "noopener");
   const btn = $("#cfGo");
+  const label = btn.textContent;
   btn.disabled = true; btn.textContent = "신청하는 중…";
   try {
     const d = await (await fetch("/api/public/consult", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        entry, architectId: chosen.id, name: $("#cfName").value.trim(), phone, when: $("#cfWhen").value.trim(),
+        entry, architectId: chosen.id, name, phone, when: $("#cfWhen").value.trim(),
         message: $("#cfText").value.trim(), address: c.address, work: lastResult?.work || work, use: c.use, area: c.area,
-        summary: resultSummary(), agree: true,
+        summary: resultSummary(), agree, via: kakao ? "kakao" : "form",
       }) })).json();
     if (!d.ok) { say(d.message || "신청하지 못했습니다."); return; }
-    showConsultDone(d.saved, phone);
+    if (kakao) showKakaoDone(text, await copied);
+    else showConsultDone(d.saved, phone);
   } catch {
-    say("서버에 연결하지 못했습니다 — 아래 연락처로 바로 문의해 주세요.");
+    if (kakao) showKakaoDone(text, await copied);   // 기록이 안 남아도 카카오톡 대화는 이어진다
+    else say("서버에 연결하지 못했습니다 — 아래 연락처로 바로 문의해 주세요.");
   } finally {
-    btn.disabled = false; btn.textContent = "상담 신청";
+    btn.disabled = false; btn.textContent = label;
   }
 });
+
+/** 카카오톡 채널 대화창에 붙여 보낼 글 — 고른 건축사가 받아 보는 내용 그대로. */
+function consultMessage(name, phone) {
+  const c = consultContext();
+  const lines = [
+    "[법규검토 상담 신청]",
+    `주소: ${c.address || "-"}${c.unit ? ` ${c.unit}` : ""}`,
+    `공사: ${[lastResult?.work || work, c.use, c.area && `${c.area}㎡`].filter(Boolean).join(" · ")}`,
+    lastResult && `확인 결과: ${resultSummary()}`,
+    `상담 내용: ${$("#cfText").value.trim()}`,
+    (name || phone) && `연락처: ${[name, phone].filter(Boolean).join(" ")}`,
+    $("#cfWhen").value.trim() && `연락받기 편한 시간: ${$("#cfWhen").value.trim()}`,
+    `(${entry === "agent" ? "중개사" : "개인"} 법규검토 화면에서 보냄)`,
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+/** 글을 복사한다 — 성공 여부를 돌려준다(복사가 막힌 브라우저면 화면에 글을 펼쳐 보인다). */
+function copyText(text) {
+  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).then(() => true, () => copyFallback(text));
+  return Promise.resolve(copyFallback(text));
+}
+function copyFallback(text) {
+  const t = document.createElement("textarea");
+  t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+  document.body.appendChild(t); t.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  t.remove();
+  return ok;
+}
+function showKakaoDone(text, copied) {
+  const a = chosen;
+  $("#consultForm").hidden = true;
+  $("#consultDone").hidden = false;
+  $("#consultDone").innerHTML = `<div class="cd-ok">✓ 카카오톡 채널 「${cardEsc(a.kakao)}」 대화창을 열었습니다</div>
+    <p>${copied
+      ? "상담 내용과 확인 결과를 복사해 두었습니다. 대화창 입력칸에 <b>붙여넣기</b>(휴대폰은 입력칸을 길게 누르기 → 붙여넣기)한 뒤 보내 주세요."
+      : "복사가 되지 않았습니다. 아래 내용을 길게 눌러 복사한 뒤 대화창에 붙여 보내 주세요."}
+      보내시면 <b>${cardEsc(a.name)}</b>에서 카카오톡으로 답을 드립니다.</p>
+    <div class="cd-direct"><a class="go-sub kakao" href="${cardEsc(a.kakaoChat)}" target="_blank" rel="noopener">대화창 다시 열기</a>
+      <button type="button" class="go-sub" id="cdCopy">내용 다시 복사</button>
+      ${a.phone ? `<a class="go-sub" href="tel:${cardEsc(a.phone.replace(/[^\d+]/g, ""))}">전화 ${cardEsc(a.phone)}</a>` : ""}</div>
+    <details class="cd-text"${copied ? "" : " open"}><summary>보낼 내용 보기</summary><pre>${cardEsc(text)}</pre></details>`;
+  $("#cdCopy").addEventListener("click", async () => {
+    const ok = await copyText(text);
+    $("#cdCopy").textContent = ok ? "복사했습니다" : "복사 안 됨 — 아래 내용을 길게 눌러 복사";
+  });
+  $("#consultDone").scrollIntoView({ behavior: "smooth", block: "center" });
+}
 
 function showConsultDone(saved, phone) {
   const a = chosen;

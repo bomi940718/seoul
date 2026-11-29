@@ -41,6 +41,47 @@ public sealed class FreeQuotaConsultTests : IDisposable
         Assert.Contains("Salt", text);
     }
 
+    [Fact]
+    public void 망을_바꿔도_같은_브라우저면_시크릿_창이어도_같은_IP면_같이_센다()
+    {
+        var q = new FreeQuota(Path.Combine(_dir, "quota.json"));
+        const string device = "0123456789ABCDEF0123456789ABCDEF";
+        q.Add("203.0.113.7", "서울특별시 마포구 동교동 153-8", device);
+        q.Add("203.0.113.7", "서울특별시 마포구 동교동 147-1", device);
+        // 와이파이 → LTE(IP가 바뀜) — 브라우저 표식이 같아 막힌다
+        Assert.False(q.Allows("198.51.100.2", "서울특별시 중구 태평로1가 31", device));
+        Assert.Equal(2, q.Used("198.51.100.2", device));
+        // 시크릿 창(표식 없음 · 새 표식) — IP가 같아 막힌다
+        Assert.False(q.Allows("203.0.113.7", "서울특별시 중구 태평로1가 31", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"));
+        Assert.False(q.Allows("203.0.113.7", "서울특별시 중구 태평로1가 31"));
+        // 이미 본 주소는 어느 쪽으로 와도 다시 볼 수 있다
+        Assert.True(q.Allows("198.51.100.2", "서울특별시 마포구 동교동 153-8", device));
+        // IP도 표식도 다른 사람은 따로
+        Assert.True(q.Allows("192.0.2.1", "서울특별시 중구 태평로1가 31", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"));
+    }
+
+    [Fact]
+    public void IPv6은_앞_64비트로_센다()
+    {
+        // 휴대폰은 뒤쪽 64비트(개인정보 보호 주소)를 자주 바꾼다 — 같은 가입자 망이면 같은 사람
+        Assert.Equal(FreeQuota.IpKey("2001:db8:1:2:aaaa::1"), FreeQuota.IpKey("2001:db8:1:2:bbbb:cccc:dddd:eeee"));
+        Assert.NotEqual(FreeQuota.IpKey("2001:db8:1:2::1"), FreeQuota.IpKey("2001:db8:1:3::1"));
+        Assert.Equal("203.0.113.7", FreeQuota.IpKey("::ffff:203.0.113.7"));
+        var q = new FreeQuota(Path.Combine(_dir, "quota.json"));
+        q.Add("2001:db8:1:2::10", "가");
+        q.Add("2001:db8:1:2::20", "나");
+        Assert.False(q.Allows("2001:db8:1:2::30", "다"));
+    }
+
+    [Theory]
+    [InlineData("http://pf.kakao.com/_xAbCd", "https://pf.kakao.com/_xAbCd/chat")]
+    [InlineData("https://pf.kakao.com/_xAbCd/", "https://pf.kakao.com/_xAbCd/chat")]
+    [InlineData("pf.kakao.com/_xAbCd/chat", "https://pf.kakao.com/_xAbCd/chat")]
+    [InlineData("https://example.com/_xAbCd", "")]          // 카카오톡 채널 주소가 아니면 쓰지 않는다
+    [InlineData("", "")]
+    public void 카카오톡_채널_대화창_주소(string url, string expected) =>
+        Assert.Equal(expected, RegisteredArchitect.ChatUrlOf(url));
+
     [Theory]
     [InlineData("203.0.113.7", "1.1.1.1, 198.51.100.9", "127.0.0.1", "203.0.113.7")]   // 터널 머리글이 먼저
     [InlineData("", "1.1.1.1, 198.51.100.9", "127.0.0.1", "198.51.100.9")]            // 앞쪽은 꾸밀 수 있어 마지막 값
@@ -91,6 +132,13 @@ public sealed class FreeQuotaConsultTests : IDisposable
         Assert.Equal("010-0000-0000", rows[1].Fields[5]);
         // 조회 기록(건축주_중개사) 폴더와 섞이지 않는다 — 연락처가 들어 있어서
         Assert.False(Directory.Exists(Path.Combine(nas, QueryLog.PublicFolder)));
+
+        // 카카오톡 채널로 이어진 신청 — 목록 칸 수는 그대로, 입구 칸에 표시
+        var k = c with { Id = QueryLog.NewId(at.AddMinutes(1), "consult"), At = at.AddMinutes(1), Phone = "", Name = "", Via = "kakao" };
+        Assert.True(log.WriteNow(Consultations.Writes(k)));
+        rows = QueryLog.ReadCsvLines(Path.Combine(month, "상담목록_2026-11.csv"));
+        Assert.Equal(Consultations.Header.Length, rows[2].Fields.Count);
+        Assert.Equal("중개사 · 카카오톡", rows[2].Fields[2]);
     }
 
     [Fact]
