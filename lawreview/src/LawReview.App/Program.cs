@@ -2,6 +2,9 @@ namespace LawReview.App;
 
 internal static class Program
 {
+    /// <summary>exe 화면 서버가 먼저 쓰는 포트(11-29) — 카카오 지도는 등록한 주소(http://127.0.0.1:5180)에서만 열린다. 쓰이고 있으면 빈 포트.</summary>
+    internal const int ExePort = 5180;
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -19,7 +22,7 @@ internal static class Program
         // 화면은 로컬 웹 호스트가 제공한다(인터넷 불필요, 127.0.0.1 고정 바인딩).
         try
         {
-            var (host, url) = LawReview.Web.WebHostRunner.StartAsync().GetAwaiter().GetResult();
+            var (host, url) = LawReview.Web.WebHostRunner.StartAsync(preferredPort: ExePort).GetAwaiter().GetResult();
             try { Application.Run(new ShellForm(url)); }
             finally { host.StopAsync().GetAwaiter().GetResult(); }
         }

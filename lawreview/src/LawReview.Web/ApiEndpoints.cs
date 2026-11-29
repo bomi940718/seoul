@@ -52,6 +52,7 @@ public static class ApiEndpoints
                 hasClaude = s.ClaudeApiKey.Length > 0,
                 hasVworld = s.VworldApiKey.Length > 0,
                 hasDataGoKr = s.DataGoKrApiKey.Length > 0,
+                hasKakaoMap = s.KakaoMapJsKey.Length > 0,
                 claudeModel = s.ClaudeModel,
                 vworldDomain = s.VworldDomain,
                 queryLogRoot = s.QueryLogRoot,
@@ -66,6 +67,7 @@ public static class ApiEndpoints
             if (dto.ClaudeApiKey is not null) s.ClaudeApiKey = dto.ClaudeApiKey.Trim();
             if (dto.VworldApiKey is not null) s.VworldApiKey = dto.VworldApiKey.Trim();
             if (dto.DataGoKrApiKey is not null) s.DataGoKrApiKey = dto.DataGoKrApiKey.Trim();
+            if (dto.KakaoMapJsKey is not null) s.KakaoMapJsKey = dto.KakaoMapJsKey.Trim();
             if (!string.IsNullOrWhiteSpace(dto.ClaudeModel)) s.ClaudeModel = dto.ClaudeModel.Trim();
             if (!string.IsNullOrWhiteSpace(dto.VworldDomain)) s.VworldDomain = dto.VworldDomain.Trim();
             if (dto.QueryLogRoot is not null) s.QueryLogRoot = dto.QueryLogRoot.Trim();   // 비우면 NAS 기록을 끈다
@@ -947,7 +949,7 @@ public static class ApiEndpoints
 }
 
 public sealed record SettingsDto(string? MolegApiKey, string? ClaudeApiKey, string? VworldApiKey,
-    string? ClaudeModel, string? VworldDomain, string? DataGoKrApiKey = null, string? QueryLogRoot = null);
+    string? ClaudeModel, string? VworldDomain, string? DataGoKrApiKey = null, string? QueryLogRoot = null, string? KakaoMapJsKey = null);
 
 /// <summary>발급 창이 저장한 서류 PDF 경로.</summary>
 public sealed record DocPathDto(string? Kind, string? Path);

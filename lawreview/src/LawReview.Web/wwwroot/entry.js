@@ -530,13 +530,69 @@ function renderSite(d) {
   renderPhoto(s);
 }
 
-/** 결과 사진 칸 — 그 자리 항공사진(브이월드). 로드뷰(카카오맵)는 키가 생기면 이 자리에 띄운다. 사진을 못 받으면 빈칸 안내. */
-function renderPhoto(s) {
+/** 결과 사진 칸 — 로드뷰(카카오맵, 키가 있을 때) · 항공사진(브이월드) 둘 중 고르기. 로드뷰는 필지에서 가장 가까운 촬영 지점(60m 안)에서
+ *  필지 쪽을 바라보게 띄운다. 키가 없거나, 등록 안 된 주소에서 열었거나, 근처에 로드뷰가 없으면 항공사진. */
+let mapKey = null;                                   // 카카오 지도 JavaScript 키(설정) — 한 번만 묻는다
+let kakaoReady = null;
+function loadKakao(key) {
+  if (kakaoReady) return kakaoReady;
+  kakaoReady = new Promise((ok, fail) => {
+    const sc = document.createElement("script");
+    sc.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(key)}&autoload=false`;
+    sc.onload = () => (window.kakao?.maps?.load ? kakao.maps.load(() => ok(kakao)) : fail(new Error("sdk")));
+    sc.onerror = () => fail(new Error("load"));
+    document.head.appendChild(sc);
+    setTimeout(() => fail(new Error("timeout")), 8000);   // 등록 안 된 도메인이면 load가 끝나지 않는다
+  });
+  kakaoReady.catch(() => { kakaoReady = null; });
+  return kakaoReady;
+}
+/** 두 점 사이 방위각(북 0° · 시계 방향) — 로드뷰가 필지를 바라보게 */
+function bearing(lat1, lng1, lat2, lng2) {
+  const r = Math.PI / 180, y = Math.sin((lng2 - lng1) * r) * Math.cos(lat2 * r);
+  const x = Math.cos(lat1 * r) * Math.sin(lat2 * r) - Math.sin(lat1 * r) * Math.cos(lat2 * r) * Math.cos((lng2 - lng1) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+async function renderPhoto(s) {
   const box = $("#resPhoto");
-  if (!(s.x && s.y)) { box.innerHTML = `<div class="ph-empty">이 주소의 위치를 받지 못해 사진이 없습니다.</div>`; return; }
-  box.innerHTML = `<img alt="${cardEsc(s.address)} 항공사진" src="/api/public/aerial?x=${s.x}&y=${s.y}">
-    <span class="pin" title="필지 위치"></span><figcaption>항공사진 · 브이월드 — 빨간 점이 이 필지</figcaption>`;
-  box.querySelector("img").addEventListener("error", () => { box.innerHTML = `<div class="ph-empty">사진을 받지 못했습니다.</div>`; });
+  if (!(s.x && s.y)) { box.innerHTML = `<div class="ph-frame"><div class="ph-empty">이 주소의 위치를 받지 못해 사진이 없습니다.</div></div>`; return; }
+  const big = `https://map.kakao.com/link/roadview/${s.y},${s.x}`;
+  box.innerHTML = `<div class="ph-frame"><div class="ph-view" id="phView"></div>
+      <div class="ph-tabs" id="phTabs"><button type="button" data-ph="road">로드뷰</button><button type="button" data-ph="air">항공사진</button></div></div>
+    <figcaption><span id="phCap"></span><a href="${big}" target="_blank" rel="noopener">카카오맵 로드뷰 크게 보기 ↗</a></figcaption>`;
+  const view = $("#phView"), cap = $("#phCap");
+  const mark = (k) => box.querySelectorAll("#phTabs button").forEach((b) => b.classList.toggle("on", b.dataset.ph === k));
+  const air = (note) => {
+    mark("air");
+    view.innerHTML = `<img alt="${cardEsc(s.address)} 항공사진" src="/api/public/aerial?x=${s.x}&y=${s.y}"><span class="pin" title="필지 위치"></span>`;
+    view.querySelector("img").addEventListener("error", () => { view.innerHTML = `<div class="ph-empty">사진을 받지 못했습니다.</div>`; });
+    cap.textContent = note || "항공사진 · 브이월드 — 빨간 점이 이 필지";
+  };
+  const road = async () => {
+    mark("road");
+    view.innerHTML = `<div class="ph-empty">로드뷰를 여는 중…</div>`;
+    try {
+      if (mapKey === null) mapKey = (await (await fetch("/api/public/mapkey")).json()).kakao || "";
+      if (!mapKey) throw new Error("nokey");
+      const k = await loadKakao(mapKey);
+      const pos = new k.maps.LatLng(s.y, s.x);
+      const panoId = await new Promise((ok) => new k.maps.RoadviewClient().getNearestPanoId(pos, 60, ok));
+      if (!panoId) { air("이 필지 60m 안에 로드뷰가 없어 항공사진을 보입니다 — 브이월드"); return; }
+      view.innerHTML = "";
+      const rv = new k.maps.Roadview(view);
+      k.maps.event.addListener(rv, "init", () => {
+        const p = rv.getPosition();
+        rv.setViewpoint({ pan: bearing(p.getLat(), p.getLng(), s.y, s.x), tilt: 0, zoom: 0 });
+      });
+      rv.setPanoId(panoId, pos);
+      cap.textContent = "로드뷰 · 카카오맵 — 가장 가까운 촬영 지점에서 이 필지 쪽을 봅니다(촬영 시점은 지금과 다를 수 있음)";
+    } catch {
+      air();
+      box.querySelector('[data-ph="road"]').disabled = true;
+    }
+  };
+  box.querySelectorAll("#phTabs button").forEach((b) => b.addEventListener("click", () => (b.dataset.ph === "road" ? road() : air())));
+  road();
 }
 
 /** 층이 많으면 표가 안에서 스크롤된다 — 색칠한 층이 가운데 보이게 내려 둔다(태평로1가 31 신관 1층은 30줄 중 22번째). 결과가 보인 뒤에 부른다. */

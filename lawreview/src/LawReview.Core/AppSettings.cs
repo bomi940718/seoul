@@ -15,6 +15,9 @@ public sealed class AppSettings
     public string VworldDomain { get; set; } = "http://localhost";  // VWorld 키 발급 시 등록한 서비스 URL
     /// <summary>공공데이터포털 일반 인증키 (data.go.kr, 무료) — 건축물대장(건축HUB) 조회. 계정당 하나.</summary>
     public string DataGoKrApiKey { get; set; } = "";
+    /// <summary>카카오 지도 JavaScript 키(developers.kakao.com — 11-29) — 개인 · 중개사 결과 화면의 로드뷰. 브라우저에서 쓰는 키라 화면으로 나간다
+    /// (카카오가 등록한 사이트 도메인에서만 열어 준다). 비어 있으면 항공사진만 보인다.</summary>
+    public string KakaoMapJsKey { get; set; } = "";
     /// <summary>
     /// 조회 기록 폴더(NAS) — 건축주·중개사 조회와 건축사 조회 사본을 남긴다(History/QueryLog). 비우면 NAS에 쓰지 않는다.
     /// 설정 파일에 이 칸이 없던 PC도 기본값으로 시작한다.
@@ -68,6 +71,7 @@ public sealed class AppSettings
             s.VworldDomain = bundled.VworldDomain;   // VWorld 키는 등록한 서비스 URL과 짝이다
         }
         if (s.DataGoKrApiKey.Length == 0) s.DataGoKrApiKey = bundled.DataGoKrApiKey;
+        if (s.KakaoMapJsKey.Length == 0) s.KakaoMapJsKey = bundled.KakaoMapJsKey;
         return s;
     }
 

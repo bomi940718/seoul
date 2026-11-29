@@ -2301,6 +2301,7 @@ async function openSettings(notice) {
   $("#setClaude").placeholder = s.hasClaude ? "저장됨 (변경 시 입력)" : "미입력";
   $("#setVworld").placeholder = s.hasVworld ? "저장됨 (변경 시 입력)" : "미입력";
   $("#setDataGoKr").placeholder = s.hasDataGoKr ? "저장됨 (변경 시 입력)" : "미입력";
+  $("#setKakaoMap").placeholder = s.hasKakaoMap ? "저장됨 (변경 시 입력)" : "미입력";
   $("#dlgSettings").showModal();
 }
 
@@ -2310,6 +2311,7 @@ $("#btnSaveSettings").addEventListener("click", async () => {
     claudeApiKey: $("#setClaude").value || null,
     vworldApiKey: $("#setVworld").value || null,
     dataGoKrApiKey: $("#setDataGoKr").value || null,
+    kakaoMapJsKey: $("#setKakaoMap").value || null,
     claudeModel: $("#setModel").value,
     vworldDomain: $("#setVworldDomain").value,
     queryLogRoot: $("#setQueryLog").value,

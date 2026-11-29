@@ -48,6 +48,8 @@ public static class PublicEndpoints
             var (active, what, until) = PublicStatus.Now();
             return Results.Ok(new { maintenance = active, message = active ? PublicStatus.Message(what) : "", until = active ? until.ToString("HH:mm") : "" });
         });
+        // 카카오 지도 JavaScript 키 — 결과 화면 로드뷰(11-29). 브라우저가 쓰는 키라 그대로 준다(카카오가 등록 도메인에서만 열어 준다).
+        app.MapGet("/api/public/mapkey", () => Results.Ok(new { kakao = AppSettings.Load().KakaoMapJsKey }));
         // 결과 화면 사진 칸 — 그 자리 항공사진(브이월드, 11-29). 키는 서버에만 있고 화면은 좌표만 보낸다.
         // 한국 범위 밖 좌표는 받지 않고, 같은 자리는 한 번만 받아 둔다(공개 주소라 남이 키를 쓰게 두지 않으려고).
         app.MapGet("/api/public/aerial", async (double x, double y) =>

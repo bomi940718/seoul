@@ -33,9 +33,10 @@ public static class WebHostRunner
     /// 공개 서버(7단계)에서 이 모드로 띄운다. 건축사 exe는 기본(false)으로 세 입구를 모두 연다.
     /// </param>
     public static async Task<(WebApplication App, string Url)> StartAsync(
-        CancellationToken ct = default, int? fixedPort = null, string? wwwrootPath = null, bool publicMode = false)
+        CancellationToken ct = default, int? fixedPort = null, string? wwwrootPath = null, bool publicMode = false, int? preferredPort = null)
     {
-        var port = fixedPort ?? FindFreePort();
+        // preferredPort: 비어 있으면 그 포트, 쓰이고 있으면 아무 빈 포트(exe — 11-29: 카카오 지도는 등록한 주소·포트에서만 열려서 되도록 같은 포트를 쓴다).
+        var port = fixedPort ?? (preferredPort is int want && IsFree(want) ? want : FindFreePort());
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
@@ -113,6 +114,18 @@ public static class WebHostRunner
 
     /// <summary>화면 파일에서 관리자 묶음(&lt;!-- admin:start … admin:end --&gt;, /* admin:start … admin:end */)을 지운다.</summary>
     public static string StripAdmin(string text) => AdminBlock.Replace(text, "");
+
+    private static bool IsFree(int port)
+    {
+        try
+        {
+            using var probe = new TcpListener(IPAddress.Loopback, port);
+            probe.Start();
+            probe.Stop();
+            return true;
+        }
+        catch (SocketException) { return false; }
+    }
 
     private static int FindFreePort()
     {
