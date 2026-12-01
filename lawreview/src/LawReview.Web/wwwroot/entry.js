@@ -257,7 +257,7 @@ $("#app").innerHTML = `
     </div>
   </div>
   <div class="hero-stats" id="heroStats">
-    <div><b id="statUses">용도</b><span id="statUsesNote">건축법 시행령 별표 1 현행 원문으로 나눕니다</span></div>
+    <div><b id="statUses">용도 분류</b><span id="statUsesNote">건축법 시행령 별표 1 현행 원문 그대로</span></div>
     <div><b>7단계</b><span>문의부터 완공까지 절차와 대략 일정</span></div>
     <div><b>30초</b><span>주소 하나로 확인 (처음 조회 기준)</span></div>
     <div><b>2곳</b><span>무료 확인 · 이후 건축사 상담으로 연결</span></div>
@@ -402,8 +402,8 @@ $("#app").innerHTML = `
 fetch("/api/uses").then((r) => r.json()).then((u) => {
   if (!u?.classes?.length) return;
   const items = u.classes.reduce((a, c) => a + (c.items || []).length, 0);
-  $("#statUses").textContent = `용도 ${u.classes.length}가지`;
-  $("#statUsesNote").textContent = `세부 ${items}가지까지 — 건축법 시행령 별표 1 현행 원문으로 나눕니다`;
+  $("#statUses").textContent = `${u.classes.length}호 ${items}목`;
+  $("#statUsesNote").textContent = `건축법이 나눈 건축물 용도 ${u.classes.length}가지(호)와 그 세부 ${items}가지(목) — 시행령 별표 1 현행 원문 그대로`;
 }).catch(() => {});
 
 
