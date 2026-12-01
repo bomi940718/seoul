@@ -46,6 +46,7 @@
   <button class="tab" data-page="bf">장애인 편의시설</button>
   <button class="tab" data-page="fire">소방시설</button>
   <button class="tab" data-page="sewage">정화조 · 오수</button>
+  <button class="tab" data-page="school">학교 시설</button>
   <button class="tab" data-page="district">지구단위계획 지침</button>
   <button class="tab" data-page="site">해당 지번 주요 법규</button>
   <button class="tab" data-page="detail">장별 상세검토</button>
@@ -281,6 +282,29 @@
       </div>
       <p class="bf-src" id="sewageSrc"></p>
       <div id="sewageBody"><p class="empty">면적표에 용도·면적을 넣으세요.</p></div>
+    </div>
+  </section>
+
+  <!-- 학교 시설(11-30) — 학교 제안공모 첫 검토: 설립·운영 규정 별표 1·2 · 교사용 대지·교지 · 교육환경평가 · 학교시설사업 · 안전인증 -->
+  <section class="page" id="page-school">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2 class="sheet-title">■ 학교 시설 기준</h2>
+        <button class="btn sm ghost" id="btnSchoolRefresh">다시 보기</button>
+      </div>
+      <div class="school-form" id="schoolForm">
+        <label>학교급 <select id="schLevel"><option value="">고르세요</option><option>유치원</option><option>초등학교</option><option>중학교</option><option>고등학교</option></select></label>
+        <label id="schTrackBox" hidden>계열 <select id="schTrack"><option value="">고르세요</option></select></label>
+        <label>학생 정원 <input id="schStudents" type="number" min="0" step="1" placeholder="전학년"> 명</label>
+        <label>실내체육시설 바닥면적 <input id="schIndoor" type="number" min="0" step="0.01" placeholder="강당·체육관"> ㎡</label>
+        <label>계획 체육장 <input id="schField" type="number" min="0" step="0.01" placeholder="없으면 비움"> ㎡</label>
+        <label class="chk"><input type="checkbox" id="schVocational"> 특성화고 · 마이스터고 · 전문계학과</label>
+        <label class="chk"><input type="checkbox" id="schNew" checked> 학교 신설</label>
+      </div>
+      <p class="bf-src" id="schoolSrc">학교급 · 계열 · 학생 정원은 공모 지침에서, 면적 · 건폐율 · 용적률 · 공공 여부는 설계개요에서 가져옵니다.</p>
+      <table class="doc bf"><thead><tr>
+        <th style="width:170px">항 목</th><th style="width:220px">근 거</th><th style="width:260px">판 정</th><th>셈 · 이유</th>
+      </tr></thead><tbody id="schoolBody"><tr><td colspan="4" class="bf-wait">학교급과 학생 정원을 넣으세요.</td></tr></tbody></table>
     </div>
   </section>
 

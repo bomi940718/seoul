@@ -502,6 +502,46 @@ public static class ApiEndpoints
             });
         });
 
+        // ── 학교 시설(11-30) — 학교 제안공모 첫 검토: 설립·운영 규정 별표 1·2, 교사용 대지·교지, 교육환경평가, 학교시설사업, 안전인증 ──
+        // 면적·건폐율·용적률은 설계개요(ProjectInput)에서, 학교급·계열·학생 정원은 공모 지침에서 넣는다.
+        app.MapPost("/api/school", async (SchoolDto dto) =>
+        {
+            var s = AppSettings.Load();
+            if (s.MolegApiKey.Length == 0) return Results.Ok(new { ok = false, message = "설정에서 법제처 키를 먼저 입력하세요." });
+            var decree = await UseEndpoints.LawAsync(s, SchoolRules.DecreeId);
+            if (decree is null) return Results.Ok(new { ok = false, message = $"「{SchoolRules.DecreeName}」 원문을 받지 못했습니다." });
+            var env = await UseEndpoints.LawAsync(s, SchoolRules.EnvActId);
+            var facility = await UseEndpoints.LawAsync(s, SchoolRules.FacilityActId);
+            var safety = await UseEndpoints.LawAsync(s, SchoolRules.SafetyDecreeId);
+            static string Art(LawText? t, string no) => t?.FindArticle(no)?.Body ?? "";
+            var src = new SchoolSources(
+                decree.FindAnnex("별표 1")?.Content ?? "", decree.FindAnnex("별표 2")?.Content ?? "",
+                Art(decree, "3"), Art(decree, "4"), Art(decree, "5"), Art(decree, "6"), Art(decree, "9"), Art(decree, "12"),
+                Art(env, "6"), Art(facility, "4"), Art(facility, "5의2"), Art(safety, "13"), decree.EffectiveDate);
+            var p = dto.Project ?? new ProjectInput();
+            var input = new SchoolInput(
+                (dto.Level ?? "").Trim(), dto.Track, dto.Students, dto.IsPublic ?? p.IsPublic, dto.Vocational ?? false, dto.NewSchool ?? true,
+                dto.Indoor, dto.Field, p.SiteArea, p.PlannedBuildingArea, p.GrossFloorArea, p.Zoning.MaxCoverageRatio, p.Zoning.MaxFloorAreaRatio);
+            var lines = SchoolRules.Evaluate(input, src);
+            static string Date(string? d) => d is { Length: 8 } ? $"{d[..4]}-{d[4..6]}-{d[6..]}" : d ?? "";
+            return Results.Ok(new
+            {
+                ok = true,
+                laws = new[]
+                {
+                    new { name = decree.Name, effectiveDate = Date(decree.EffectiveDate) },
+                    new { name = env?.Name ?? "교육환경 보호에 관한 법률", effectiveDate = Date(env?.EffectiveDate) },
+                    new { name = facility?.Name ?? "학교시설사업 촉진법", effectiveDate = Date(facility?.EffectiveDate) },
+                    new { name = safety?.Name ?? "교육시설 등의 안전 및 유지관리 등에 관한 법률 시행령", effectiveDate = Date(safety?.EffectiveDate) },
+                },
+                tracks = SchoolTable.Parse(src.Annex1)?.Tracks("고등학교") ?? Array.Empty<string>(),
+                input = new { input.Level, input.Track, input.Students, input.IsPublic, input.Vocational, input.NewSchool,
+                    input.SiteArea, input.BuildingArea, input.GrossFloorArea, input.MaxCoverage, input.MaxFar },
+                lines = lines.Select(l => new { l.Id, l.Title, l.Law, l.Status, l.Verdict, l.Calc, excerpt = l.Excerpt }),
+                counts = lines.GroupBy(l => l.Status).ToDictionary(g => g.Key, g => g.Count()),
+            });
+        });
+
         app.MapPost("/api/fire", async (FireDto dto) =>
         {
             var s = AppSettings.Load();
@@ -980,5 +1020,8 @@ public sealed record AccessibilityItemDto(string? Dong, string? Use, double? Are
 
 /// <summary>소방시설 탭 — 공사 종류와 면적표 줄(동·층·용도·면적).</summary>
 public sealed record SewageDto(string? Work, List<FireFloorDto>? Floors);
+/// <summary>학교 시설 검토 — 설계개요 전체(Project)와 공모 지침 값(학교급·계열·학생 정원 …).</summary>
+public sealed record SchoolDto(ProjectInput? Project, string? Level, string? Track, int? Students, bool? IsPublic, bool? Vocational,
+    bool? NewSchool, double? Indoor, double? Field);
 public sealed record FireDto(string? Work, List<FireFloorDto>? Floors);
 public sealed record FireFloorDto(string? Dong, string? Floor, string? Use, double? Area);

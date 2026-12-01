@@ -298,6 +298,12 @@ table.doc.bf td.c{text-align:center}
 .bf-pill.na{background:#f1f3f5;color:#6b7280}
 .bf-pill.check{background:#f3e8ff;color:#7e22ce}
 .bf-pill.cond{background:#fff4e0;color:#b45309}
+.bf-pill.ng{background:#fde8e8;color:#b91c1c}
+/* ── 학교 시설 탭(11-30) ── */
+.school-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin:0 0 10px;font-size:12.5px}
+.school-form select,.school-form input[type=number]{margin-left:4px;padding:3px 6px;border:1px solid var(--line);border-radius:4px;font:inherit}
+.school-form input[type=number]{width:96px;text-align:right}
+.school-form label.chk{display:flex;align-items:center;gap:5px}
 tr.bf-detail td{border-top:0;font-size:11.5px;color:#4b5563;padding-top:0}
 tr.bf-detail blockquote{margin:4px 0 2px;padding:5px 9px;background:#f7f8fa;border-left:3px solid var(--line);white-space:pre-wrap}
 .bf-ref{margin-top:14px;font-size:12.5px}

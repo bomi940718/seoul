@@ -1195,6 +1195,7 @@ $("#tabs").addEventListener("click", (e) => {
   if (b.dataset.page === "bf") renderBf();
   if (b.dataset.page === "fire") renderFire();
   if (b.dataset.page === "sewage") renderSewage();
+  if (b.dataset.page === "school") renderSchool();
   if (b.dataset.page === "kbc") renderKbc();
 });
 
@@ -1835,6 +1836,8 @@ function restore(s) {
   if (state.result) renderResult(state.result);
   applyParkingBasis();
   renderDocs();
+  if (!s.project?.school) state.project.school = null;   // 학교 값이 없는 프로젝트를 열면 앞 프로젝트 값을 지운다
+  syncSchoolForm();
 }
 
 let autosaveTimer = null;
@@ -2030,6 +2033,81 @@ async function renderSewage() {
     + (d.missing ? `<br>고시 줄을 찾지 못했거나 인원 단위라 셈하지 못한 용도 ${d.missing}개 — 업종 이름으로 고쳐 넣으세요.` : "") + `</p>`;
 }
 $("#btnSewageRefresh").addEventListener("click", renderSewage);
+
+// ── 학교 시설(11-30) — 학교 제안공모 첫 검토 ──────────────────────────────────
+// 학교급·계열·학생 정원은 공모 지침 값(state.project.school에 저장), 면적·건폐율·용적률·공공 여부는 설계개요(buildProjectPayload).
+// 산식·완화 비율·면적 하한은 서버가 「고등학교 이하 각급 학교 설립·운영 규정」 등 현행 원문에서 읽는다 — 화면은 숫자를 갖지 않는다.
+const SCHOOL_TONE = { 충족: "ok", 적용: "ok", 해당없음: "na", 조건부: "cond", 미달: "ng", 확인필요: "check" };
+function schoolInput() {
+  if (!state.project.school) state.project.school = { level: "", track: "", students: "", indoor: "", field: "", vocational: false, newSchool: true };
+  return state.project.school;
+}
+function syncSchoolForm() {
+  const s = schoolInput();
+  $("#schLevel").value = s.level || "";
+  $("#schStudents").value = s.students || "";
+  $("#schIndoor").value = s.indoor || "";
+  $("#schField").value = s.field || "";
+  $("#schVocational").checked = !!s.vocational;
+  $("#schNew").checked = s.newSchool !== false;
+  $("#schTrackBox").hidden = s.level !== "고등학교";
+  if ([...$("#schTrack").options].some((o) => o.value === (s.track || ""))) $("#schTrack").value = s.track || "";
+}
+async function renderSchool() {
+  const s = schoolInput();
+  syncSchoolForm();
+  const body = $("#schoolBody");
+  if (!s.level) { body.innerHTML = `<tr><td colspan="4" class="bf-wait">학교급을 고르세요.</td></tr>`; return; }
+  body.innerHTML = `<tr><td colspan="4" class="bf-wait">학교 설립·운영 규정 원문으로 셈하는 중…</td></tr>`;
+  let d;
+  try {
+    d = await (await fetch("/api/school", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        project: buildProjectPayload(), level: s.level, track: s.level === "고등학교" ? s.track || null : null,
+        students: Math.round(num(s.students)) || null, vocational: !!s.vocational, newSchool: s.newSchool !== false,
+        indoor: num(s.indoor) || null, field: num(s.field) || null,
+      }) })).json();
+  } catch (e) { body.innerHTML = `<tr><td colspan="4" class="bf-wait">조회 실패 — ${esc(e.message)}</td></tr>`; return; }
+  if (!d.ok) { body.innerHTML = `<tr><td colspan="4" class="bf-wait">${esc(d.message)}</td></tr>`; return; }
+  // 계열 목록은 별표 1 원문의 계열 칸 이름 그대로("인문계열" …) — 값은 "계열"을 뗀 말로 보낸다.
+  const sel = $("#schTrack");
+  if (d.tracks?.length && sel.options.length <= 1) {
+    sel.innerHTML = `<option value="">고르세요</option>` + d.tracks.map((t) => `<option value="${esc(t.replace(/계열$/, ""))}">${esc(t)}</option>`).join("");
+    sel.value = s.track || "";
+  }
+  $("#schoolSrc").innerHTML = d.laws.map((l) => `「${esc(l.name)}」(시행 ${esc(l.effectiveDate)})`).join(" · ")
+    + `<br>설계개요: 대지 ${f2(d.input.siteArea)}㎡ · 건축면적 ${f2(d.input.buildingArea)}㎡ · 연면적 ${f2(d.input.grossFloorArea)}㎡`
+    + ` · 법정 건폐율 ${d.input.maxCoverage ?? "—"}% · 용적률 ${d.input.maxFar ?? "—"}% · ${d.input.isPublic ? "공공(국가·지자체)" : "민간"}`;
+  body.innerHTML = d.lines.map((l) => `<tr class="bf-row">
+      <td><span class="bf-tog">▸</span> <b>${esc(l.title)}</b></td>
+      <td class="bf-art">${esc(l.law)}</td>
+      <td><span class="bf-pill ${SCHOOL_TONE[l.status] || "check"}">${esc(l.status === "확인필요" ? "건축사 확인" : l.status)}</span><div class="bf-sub">${esc(l.verdict)}</div></td>
+      <td>${esc(l.calc).replace(/\n/g, "<br>") || "-"}</td>
+    </tr>
+    <tr class="bf-detail" hidden><td></td><td colspan="3">${l.excerpt ? `<blockquote>${esc(l.excerpt)}</blockquote>` : "원문 발췌 없음"}</td></tr>`).join("");
+  function f2(v) { return v ? Number(v).toLocaleString("ko-KR", { maximumFractionDigits: 2 }) : "—"; }
+}
+$("#btnSchoolRefresh").addEventListener("click", renderSchool);
+$("#schoolForm").addEventListener("change", (e) => {
+  const s = schoolInput();
+  const t = e.target;
+  if (t.id === "schLevel") { s.level = t.value; if (t.value !== "고등학교") s.track = ""; }
+  else if (t.id === "schTrack") s.track = t.value;
+  else if (t.id === "schStudents") s.students = t.value;
+  else if (t.id === "schIndoor") s.indoor = t.value;
+  else if (t.id === "schField") s.field = t.value;
+  else if (t.id === "schVocational") s.vocational = t.checked;
+  else if (t.id === "schNew") s.newSchool = t.checked;
+  renderSchool();
+});
+// 줄을 누르면 원문 발췌가 펼쳐진다.
+$("#schoolBody").addEventListener("click", (e) => {
+  const row = e.target.closest("tr.bf-row");
+  const det = row?.nextElementSibling;
+  if (!det?.classList.contains("bf-detail")) return;
+  det.hidden = !det.hidden;
+  row.querySelector(".bf-tog").textContent = det.hidden ? "▸" : "▾";
+});
 
 // ── 한국건축규정(5단계) — 고시 별표 1 조항 408개 · 별표 2 체크항목 ──────────────────────────────
 // 상태는 원문 이름이 같은지로만 정한다: 토지이용계획 지역·지구 ↔ 토지이용규제 기본법 [별표]·시행령 [별표 1],
