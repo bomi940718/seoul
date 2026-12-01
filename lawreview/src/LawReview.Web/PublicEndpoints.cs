@@ -71,10 +71,6 @@ public static class PublicEndpoints
         });
         UseEndpoints.Map(app);
 
-        // 건축주 질의(6단계 6-E) — 주소 하나에 5회. 근거는 그 주소 확인 결과에 실린 원문뿐(인용 대조).
-        app.MapGet("/api/public/ask/quota", (string address) =>
-            Results.Ok(new { max = ProjectQuestions.MaxPerAddress, used = QuestionQuota.Shared.Used(address) }));
-        app.MapPost("/api/public/ask", (AskDto dto) => AskAsync(dto));
     }
 
     private static bool _enforceFree;
@@ -134,63 +130,6 @@ public static class PublicEndpoints
         try { log.Enqueue(Consultations.Writes(c)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or JsonException) { saved = false; }
         return Results.Ok(new { ok = true, saved, id = c.Id, architect = arch.Name });
-    }
-
-    private static async Task<IResult> AskAsync(AskDto dto)
-    {
-        var address = (dto.Address ?? "").Trim();
-        var question = (dto.Question ?? "").Trim();
-        var max = ProjectQuestions.MaxPerAddress;
-        if (address.Length == 0 || dto.Cards is not { Count: > 0 })
-            return Results.Ok(new { ok = false, message = "먼저 주소로 확인하기를 눌러 결과를 받으세요.", used = 0, max });
-        if (question.Length < 2 || question.Length > 500)
-            return Results.Ok(new { ok = false, message = "질문은 2자 이상 500자 이하로 적어 주세요.", used = QuestionQuota.Shared.Used(address), max });
-        var used = QuestionQuota.Shared.Used(address);
-        if (used >= max)
-            return Results.Ok(new { ok = false, message = $"이 주소의 질문 {max}회를 모두 쓰셨습니다 — 건축사에게 문의하세요.", used, max });
-        var s = AppSettings.Load();
-        if (s.ClaudeApiKey.Length == 0)
-            return Results.Ok(new { ok = false, message = "질문 기능이 아직 켜지지 않았습니다.", used, max });
-
-        // 결과(판정·산정) = 우리 확인 결과, 근거 = 법령·위치, 원문 = 카드의 원문 발췌만 — 「인용」 대조는 원문 줄로만 한다.
-        var sources = dto.Cards.Select(c => new QuestionSource(c.Title ?? "",
-            string.Join(" / ", new[] { c.Result, c.Verdict, c.Calc }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()).Distinct()),
-            string.Join(" · ", new[] { c.Law, c.Basis }.Where(x => !string.IsNullOrWhiteSpace(x))),
-            (c.Excerpt ?? "").Trim())).ToList();
-        QuestionAnswer a;
-        try
-        {
-            a = await ProjectQuestions.AskAsync(ApiEndpoints.Http, s.ClaudeApiKey, s.ClaudeModel, address, (dto.Work ?? "").Trim(), sources, question);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
-        {
-            a = new QuestionAnswer(false, "", "답을 만들지 못했습니다 — 잠시 뒤 다시 물어보세요. (횟수는 줄지 않았습니다)", Array.Empty<string>());
-        }
-        if (a.Ok) used = QuestionQuota.Shared.Add(address);
-        LogQuestion(dto, address, question, a, used);
-        return Results.Ok(new { ok = a.Ok, answer = a.Text, message = a.Message, used, max });
-    }
-
-    /// <summary>질문과 답(보여 주지 않은 답도 사유와 함께)을 공개 조회 기록에 남긴다 — 문의 응대용.</summary>
-    private static void LogQuestion(AskDto dto, string address, string question, QuestionAnswer a, int used)
-    {
-        try
-        {
-            var at = DateTime.Now;
-            var entry = dto.Entry is "agent" ? "agent" : "owner";
-            var q = new PublicQuery(QueryLog.NewId(at, entry), at, entry, "질의", address, address, "", "", "", "", "",
-                $"질의 {used}/{ProjectQuestions.MaxPerAddress}: {(question.Length > 40 ? question[..40] + "…" : question)}{(a.Ok ? "" : " — 답 보류")}");
-            var json = JsonSerializer.Serialize(new
-            {
-                id = q.Id, at = at.ToString("yyyy-MM-dd HH:mm:ss"), entry, who = q.Who + " 질의",
-                address, work = dto.Work, question, ok = a.Ok, answer = a.Text, message = a.Message, unverified = a.Unverified,
-            }, QueryLog.JsonOptions);
-            QueryLog.Shared.Enqueue(PublicQueries.Writes(q, json));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or JsonException)
-        {
-            // 기록이 실패해도 답은 나가야 한다.
-        }
     }
 
     /// <summary>
@@ -490,10 +429,6 @@ public static class PublicEndpoints
 public sealed record PublicCheckDto(string? Entry, string? Work, string? Address, string? Dong, string? Floor, string? Ho,
     string? Use, double? Area, string? UseId = null, int? Floors = null, double? BuildingArea = null, int? FloorsBelow = null,
     string? Violation = null);
-
-/// <summary>질의(6-E) — 주소와 질문, 그 주소 확인 결과 줄(화면에 보인 그대로). Entry = owner(개인) · agent(중개사).</summary>
-public sealed record AskDto(string? Address, string? Work, string? Question, List<AskCard>? Cards, string? Entry = null);
-public sealed record AskCard(string? Title, string? Result, string? Verdict, string? Calc, string? Basis, string? Excerpt, string? Law);
 
 /// <summary>
 /// 상담 신청(11-29) — 고른 건축사, 연락처, 그 화면의 확인 결과 요약. Agree = 개인정보 수집 · 이용 동의(없으면 받지 않는다).

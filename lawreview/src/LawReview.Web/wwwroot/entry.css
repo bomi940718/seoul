@@ -147,7 +147,7 @@ button.go-sub{font:inherit;font-weight:600;font-size:14px}
 .hero-stats{display:grid;grid-template-columns:repeat(4,1fr);margin:56px 0 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .hero-stats div{padding:28px 28px 28px 0}
 .hero-stats div + div{padding-left:28px;border-left:1px solid var(--line)}
-.hero-stats b{display:block;font-family:var(--serif);font-weight:400;font-size:40px;letter-spacing:-1px;line-height:1.15;color:var(--navy);margin-bottom:6px}
+.hero-stats b{display:block;white-space:nowrap;font-family:var(--serif);font-weight:400;font-size:clamp(30px,2.8vw,40px);letter-spacing:-1px;line-height:1.15;color:var(--navy);margin-bottom:6px}
 .hero-stats span{font-size:13.5px;color:var(--muted)}
 .works-head{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:end;margin:112px 0 36px;scroll-margin-top:130px}
 .works-head .sec-lead{margin:0 0 6px}
@@ -493,20 +493,6 @@ body.hist-open .wrap{margin-right:max(16px, calc((100vw - 340px - 1280px) / 2));
 .front-tabs a.on{color:var(--navy);border-bottom-color:var(--navy)}
 .front-tabs a[hidden]{display:none}
 
-/* ── 이 주소로 물어보기(6단계 6-E) ── */
-.ask{margin-top:56px;padding:34px 38px}
-.ask h2{font-family:var(--serif);font-weight:500;font-size:26px;letter-spacing:-.5px}
-.ask h2 small{font-family:var(--sans);font-weight:500;color:var(--muted);font-size:13.5px;margin-left:6px}
-.ask-note{font-size:13.5px;color:var(--muted);margin:4px 0 12px}
-.ask textarea{width:100%;font:inherit;font-size:15px;padding:12px 14px;border:1px solid var(--line-strong);resize:vertical;border-radius:0}
-.ask .go{margin-top:12px;width:auto;min-width:260px}
-.ask-list{margin-top:14px}
-.ask-item{border-top:1px solid var(--line);padding:14px 0}
-.ask-q{font-weight:600;margin-bottom:6px}
-.ask-a{white-space:pre-wrap;font-size:14.5px;line-height:1.75;color:#1F2937}
-.ask-a.wait{color:#9CA3AF}
-.ask-a.held{color:#B45309}
-
 /* ── 5 건축사 상담 — 사진 바탕 위에 남색 소개 칸 + 흰 신청 칸(Advix 「Connect Our Expert」) ── */
 .consult-band{margin:88px calc(50% - 50vw) 0;padding:96px var(--edge);scroll-margin-top:118px;
   background:#2A3442 url(/img/consult-model.jpg) center 78% / cover no-repeat}
@@ -618,8 +604,6 @@ body.hist-open .wrap{margin-right:max(16px, calc((100vw - 340px - 1280px) / 2));
   .consult-side{padding:32px 22px}
   .consult-side h2{font-size:30px}
   .consult-main{padding:28px 20px}
-  .ask{padding:24px 20px}
-  .ask .go{width:100%}
   .sched-bar div{min-width:0;padding:0 10px}
   .step-nav{flex-direction:column-reverse}
   .row2-even{grid-template-columns:1fr}

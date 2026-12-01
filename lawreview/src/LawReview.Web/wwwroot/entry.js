@@ -257,7 +257,7 @@ $("#app").innerHTML = `
     </div>
   </div>
   <div class="hero-stats" id="heroStats">
-    <div><b id="statUses">29호 146목</b><span>건축법 시행령 별표 1 용도 분류를 현행 원문으로</span></div>
+    <div><b id="statUses">용도</b><span id="statUsesNote">건축법 시행령 별표 1 현행 원문으로 나눕니다</span></div>
     <div><b>7단계</b><span>문의부터 완공까지 절차와 대략 일정</span></div>
     <div><b>30초</b><span>주소 하나로 확인 (처음 조회 기준)</span></div>
     <div><b>2곳</b><span>무료 확인 · 이후 건축사 상담으로 연결</span></div>
@@ -365,14 +365,6 @@ $("#app").innerHTML = `
   </div>
 </section>
 
-<section class="panel ask" id="ask" hidden>
-  <h2>이 주소로 물어보기 <small id="askLeft"></small></h2>
-  <p class="ask-note">위 확인 결과에 실린 법령 원문으로만 답합니다. 원문으로 정해지지 않는 것은 "건축사 확인 필요"로 답합니다. 주소 하나에 5번까지.</p>
-  <textarea id="askText" rows="3" maxlength="500" placeholder="예) 1층을 카페로 쓰면 주차장을 더 만들어야 하나요?" disabled></textarea>
-  <button type="button" class="go" id="askGo" disabled>먼저 위에서 확인하기를 누르세요</button>
-  <div class="ask-list" id="askList"></div>
-</section>
-
 <section class="consult-band" id="consult" hidden>
   <div class="consult-inner">
   <div class="consult-side" id="consultSide">
@@ -406,11 +398,12 @@ $("#app").innerHTML = `
   </div>
   </div>
 </section>`;
-// 큰 숫자 줄 — 별표 1 호 · 목 수는 서버가 읽은 현행 원문에서 센다(숫자를 박아 두지 않는다).
+// 큰 숫자 줄 — 별표 1 호(용도) · 목(세부) 수는 서버가 읽은 현행 원문에서 센다(숫자를 박아 두지 않는다).
 fetch("/api/uses").then((r) => r.json()).then((u) => {
   if (!u?.classes?.length) return;
   const items = u.classes.reduce((a, c) => a + (c.items || []).length, 0);
-  $("#statUses").textContent = `${u.classes.length}호 ${items}목`;
+  $("#statUses").textContent = `용도 ${u.classes.length}가지`;
+  $("#statUsesNote").textContent = `세부 ${items}가지까지 — 건축법 시행령 별표 1 현행 원문으로 나눕니다`;
 }).catch(() => {});
 
 
@@ -432,7 +425,6 @@ function showSections() {
   const below = current >= 4;
   for (let i = 1; i <= 4; i++) $(`#step${i}`).hidden = below ? i !== 4 : i !== current;
   $("#result").hidden = !(below && lastResult);
-  $("#ask").hidden = !(below && lastResult && $("#ask").dataset.ready);
   $("#consult").hidden = !(below && consultOpen());
   if (work && current === 2) renderTimeline();       // 보이는 폭으로 다시 그린다
 }
@@ -534,9 +526,6 @@ function clearResult() {
   lastResult = null;
   $("#result").hidden = true;
   $("#cards").innerHTML = "";
-  $("#ask").hidden = true;
-  delete $("#ask").dataset.ready;
-  $("#askList").innerHTML = "";
   $("#consult").dataset.open = "";
   $("#consult").hidden = true;
   $("#ctaStrip").hidden = true;
@@ -790,7 +779,6 @@ function showResult(d) {
   $("#result").hidden = false;
   scrollFloorTable();
   $("#result").scrollIntoView({ behavior: "smooth", block: "start" });
-  askReady(d);
   if (!viewingLog) openConsult();
   paintStepper();
 }
@@ -820,49 +808,6 @@ function decorateResult(d) {
   if (!$("#siteFloors").hidden) toc.push(`<a href="#siteFloors">층별 현황</a>`);
   $("#resToc").innerHTML = toc.length ? `<div class="toc-h">목차</div>${toc.join("")}` : "";
 }
-
-// ── 건축주 질의(6단계 6-E) — 주소 하나에 5회. 근거는 위 확인 결과에 실린 원문뿐(서버가 인용을 대조한다) ──
-let askCtx = null;
-async function askReady(d) {
-  const box = $("#ask");
-  if (!box || !d?.site?.address) return;
-  askCtx = { entry, address: d.site.address, work: d.work || work, cards: (d.cards || []).map((c) => ({
-    title: c.title, result: c.result, verdict: c.verdict, calc: c.calc, basis: c.basis, excerpt: c.excerpt, law: c.law })) };
-  box.dataset.ready = "1";
-  box.hidden = false;
-  try {
-    const q = await (await fetch(`/api/public/ask/quota?address=${encodeURIComponent(askCtx.address)}`)).json();
-    askLeft(q.used, q.max);
-  } catch { askLeft(0, 5); }
-}
-function askLeft(used, max) {
-  const left = Math.max(0, max - used);
-  $("#askLeft").textContent = `— 남은 질문 ${left}/${max}`;
-  $("#askText").disabled = left === 0;
-  $("#askGo").disabled = left === 0;
-  $("#askGo").textContent = left === 0 ? "질문을 모두 쓰셨습니다 — 아래에서 건축사에게 상담을 신청하세요" : "물어보기";
-}
-$("#askGo").addEventListener("click", async () => {
-  const text = $("#askText").value.trim();
-  if (!askCtx || text.length < 2) return;
-  const btn = $("#askGo");
-  btn.disabled = true; btn.textContent = "원문으로 답을 만드는 중…";
-  const item = document.createElement("div");
-  item.className = "ask-item";
-  item.innerHTML = `<div class="ask-q">Q. ${cardEsc(text)}</div><div class="ask-a wait">…</div>`;
-  $("#askList").prepend(item);
-  try {
-    const d = await (await fetch("/api/public/ask", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...askCtx, question: text }) })).json();
-    item.querySelector(".ask-a").className = "ask-a" + (d.ok ? "" : " held");
-    item.querySelector(".ask-a").textContent = d.ok ? d.answer : d.message;
-    if (d.ok) $("#askText").value = "";
-    askLeft(d.used ?? 0, d.max ?? 5);
-  } catch (e) {
-    item.querySelector(".ask-a").textContent = "답을 받지 못했습니다 — 잠시 뒤 다시 물어보세요.";
-    btn.disabled = false; btn.textContent = "물어보기";
-  }
-});
 
 // ── 5 건축사 상담(11-29 사용자 지시) — 법규검토가 끝나면 맨 아래: 등록 건축사 고르기 → 연락처 남기기 → 상담 연결 ──
 let architects = null;
