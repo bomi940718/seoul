@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "lawreview-web",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/LawReview.Cli", "--no-build", "--", "--web", "5099"],
+      "port": 5099
+    },
+    {
+      "name": "lawreview-public",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/LawReview.Cli", "--no-build", "--", "--web", "5100", "--public"],
+      "port": 5100
+    }
+  ]
+}

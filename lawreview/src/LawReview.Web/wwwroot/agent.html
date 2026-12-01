@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>법규검토 — 중개사</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 fill=%22%2316263A%22/%3E%3Ctext x=%2232%22 y=%2244%22 font-size=%2234%22 text-anchor=%22middle%22 fill=%22white%22 font-family=%22serif%22 font-weight=%22700%22%3E%EB%B2%95%3C/text%3E%3C/svg%3E">
+<meta name="theme-color" content="#FFFFFF">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="/entry.css">
+</head>
+<body data-entry="agent">
+
+<!-- 개인(/owner)과 중개사(/agent)는 같은 화면이다(11-29 사용자 지시 — 하는 일은 같고 전면 탭만 다름). 본문은 entry.js가 그린다.
+     두 파일은 따로 배포한다 — 다른 점은 data-entry · 제목 · 요금 표시뿐이니 한쪽을 고치면 다른 쪽도 같이 고칠 것. -->
+<header class="entry-top">
+  <div class="brand">법규검토</div>
+  <!-- admin:start — 전면 탭 · 보기 · 조회 기록(관리자판 건축사 서버에서만). 공개 모드·사용자판에서는 서버가 이 묶음을 덜어내고 보낸다 -->
+  <nav class="front-tabs" id="frontTabs" aria-label="입구">
+    <a href="/owner" data-tab="owner">개인</a><a href="/agent" data-tab="agent" class="on">중개사</a><a href="/architect" data-tab="architect">건축사</a>
+  </nav>
+  <!-- admin:end -->
+  <div class="who">중개사 <span class="plan-badge">월 구독</span></div>
+  <div class="top-spacer"></div>
+  <!-- admin:start -->
+  <div class="view-as" id="viewAs" hidden><span>보기</span><button data-view="admin">관리자</button><button data-view="user">사용자</button></div>
+  <button class="hist-btn" id="btnHistory" hidden>☰ 조회 기록</button>
+  <!-- admin:end -->
+</header>
+
+<main class="wrap">
+  <div id="app"></div>
+  <footer class="contact"><div class="ct-plat">법규검토 — 법령 원문으로 먼저 확인하고, 등록 건축사와 상담합니다.</div></footer>
+</main>
+
+<script src="/cards.js"></script>
+<script src="/uses.js"></script>
+<script src="/entry.js"></script>
+<!-- admin:start -->
+<aside class="history" id="history" hidden>
+  <div class="hist-head"><b>조회 기록</b><button class="hist-close" id="btnHistoryClose" title="닫기">×</button></div>
+  <div class="hist-tabs">
+    <button class="hist-tab active" data-src="this" id="histTabThis"></button>
+    <button class="hist-tab" data-src="all">전체</button>
+  </div>
+  <input class="hist-search" id="histSearch" placeholder="주소 · 용도 · 결과로 찾기" spellcheck="false">
+  <div class="hist-list" id="histList"></div>
+  <div class="hist-foot" id="histFoot"></div>
+</aside>
+<!-- admin:end -->
+<script src="/admin-history.js"></script>
+</body>
+</html>

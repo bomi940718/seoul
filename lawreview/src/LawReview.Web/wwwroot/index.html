@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>법규검토 — 처음</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 fill=%22%2316263A%22/%3E%3Ctext x=%2232%22 y=%2244%22 font-size=%2234%22 text-anchor=%22middle%22 fill=%22white%22 font-family=%22serif%22 font-weight=%22700%22%3E%EB%B2%95%3C/text%3E%3C/svg%3E">
+<meta name="theme-color" content="#FFFFFF">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="/entry.css">
+</head>
+<body>
+
+<header class="entry-top">
+  <div class="brand">법규검토</div>
+  <div class="top-spacer"></div>
+  <!-- 관리자 / 사용자 보기(11-28) — 관리자판 건축사 서버에서만 보인다. 사용자 보기 = 공개 화면과 같은 모양(건축사 입구·조회 기록 없음) -->
+  <div class="view-as" id="viewAs" hidden>
+    <span>보기</span>
+    <button data-view="admin">관리자</button><button data-view="user">사용자</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="home-hero">
+    <h1>어떤 분이세요?</h1>
+    <p>주소 하나로 건축법령 원문에 따라 확인합니다. 원문만으로 정해지지 않는 칸은 "건축사 확인"으로 표시합니다.</p>
+  </section>
+
+  <!-- 일시 점검(11-28) — 건축물대장 서버가 응답하지 않은 뒤 몇 분 동안. 건축주·중개사 입구 대신 이 안내가 보인다. -->
+  <section class="panel maint" id="maint" hidden>
+    <div class="maint-icon">🛠</div><h2>잠시 점검 중입니다</h2>
+    <p id="maintMsg"></p><p class="maint-until" id="maintUntil"></p>
+    <p class="maint-sub">건축물대장 없이 판정하면 결과가 틀릴 수 있어 확인을 잠시 멈췄습니다. 잠시 뒤 다시 확인해 주세요.</p>
+    <button class="go" onclick="location.reload()">다시 확인</button>
+  </section>
+
+  <!-- 입구 셋 — 같은 서버·같은 저장소. 각 입구는 주소(/owner · /agent · /architect)가 따로 있어 QR로 바로 보낼 수 있다.
+       개인 · 중개사는 하는 일이 같다(11-29 사용자 지시 — 신축 · 증축 · 용도변경 모두, 요금만 다름). 공개할 때는 둘을 따로 배포한다. -->
+  <nav class="doors">
+    <a class="door" href="/owner" id="doorOwner">
+      <span class="door-for">개인 <span class="plan-badge">무료 2회</span></span>
+      <h2>내 땅 · 내 건물 · 들어갈 자리</h2>
+      <p>신축 · 증축 · 용도변경 — 진행 절차, 법규검토, 건축사 상담 연결</p>
+    </a>
+    <a class="door" href="/agent" id="doorAgent">
+      <span class="door-for">중개사 <span class="plan-badge">월 구독</span></span>
+      <h2>중개하는 땅 · 건물</h2>
+      <p>신축 · 증축 · 용도변경 — 손님에게 보여 줄 진행 절차와 법규검토, 건축사 상담 연결</p>
+    </a>
+    <a class="door" href="/architect" id="doorArchitect">
+      <span class="door-for">건축사</span>
+      <h2>법규검토서</h2>
+      <p>설계개요 · 검토법규 · 요약 검토서 · 장별 상세검토 · 검토서 저장</p>
+    </a>
+  </nav>
+
+  <footer class="contact" id="contact"><div class="ct-plat">법규검토 — 법령 원문으로 먼저 확인하고, 등록 건축사와 상담합니다.</div></footer>
+</main>
+
+<script>
+  // 공개 모드 서버에는 건축사 화면이 없다 — 그 입구는 숨긴다.
+  // 관리자판 건축사 서버면 「관리자 / 사용자」 보기를 고를 수 있다(이 PC 브라우저에 기억 — 건축주·중개사 화면도 따른다).
+  const KEY = "lawreview.viewAs";
+  const apply = (v) => {
+    document.querySelectorAll("#viewAs button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
+    document.getElementById("doorArchitect").hidden = v === "user";
+  };
+  fetch("/api/public/status").then((r) => r.json()).then((d) => {
+    if (!d.maintenance) return;
+    document.getElementById("maint").hidden = false;
+    document.getElementById("maintMsg").textContent = d.message;
+    document.getElementById("maintUntil").textContent = d.until ? `${d.until}쯤 다시 열립니다.` : "";
+    document.getElementById("doorOwner").hidden = true;
+    document.getElementById("doorAgent").hidden = true;
+  }).catch(() => {});
+  fetch("/api/ping").then((r) => r.json()).then((d) => {
+    if (d.mode === "public") { document.getElementById("doorArchitect").hidden = true; return; }
+    if (d.edition !== "admin") return;
+    document.getElementById("viewAs").hidden = false;
+    apply(localStorage.getItem(KEY) || "admin");
+    document.getElementById("viewAs").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-view]");
+      if (!b) return;
+      localStorage.setItem(KEY, b.dataset.view);
+      apply(b.dataset.view);
+    });
+  }).catch(() => {});
+</script>
+</body>
+</html>

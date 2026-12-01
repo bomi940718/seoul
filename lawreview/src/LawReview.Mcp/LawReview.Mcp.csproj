@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Claude 프로젝트용 법령 도구(MCP, 6단계 6-F). stdio JSON-RPC — 추가 패키지 없이 엔진(Core)의 법제처 조회를 그대로 쓴다. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>LawReview.Mcp</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LawReview.Core\LawReview.Core.csproj" />
+  </ItemGroup>
+
+</Project>
